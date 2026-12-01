@@ -64,10 +64,23 @@ function parseArxivHtml(html, id, parseDocument) {
   const get = name => metaValues(doc, name)[0] || '';
   const title = compact(get('citation_title'));
   if (!title) throw new Error('arXiv 页面没有返回论文信息，可能正在限流，请稍后重试。');
-  return { title, authors: metaValues(doc, 'citation_author').map(compact), published: get('citation_date').replace(/\//g, '-'),
+  const meta = { title, authors: metaValues(doc, 'citation_author').map(compact), published: get('citation_date').replace(/\//g, '-'),
     abstract: compact(doc.querySelector('blockquote.abstract')?.textContent?.replace(/^\s*Abstract:\s*/i, '') || get('description')),
     doi: get('citation_doi'), arxiv: id, venue: 'arXiv', url: 'https://arxiv.org/abs/' + id,
     candidates: [{ url: 'https://arxiv.org/pdf/' + id, version: 'arXiv 预印本' }] };
+  const fullText = doc.querySelector?.('.full-text');
+  if (fullText?.querySelectorAll) {
+    let htmlUrl = '';
+    for (const link of Array.from(fullText.querySelectorAll('a[href]'))) {
+      const href = link.getAttribute?.('href') || '';
+      if (link.getAttribute?.('id') === 'latexml-download-link' || /\/html\//i.test(href)) {
+        try { htmlUrl = new URL(href, 'https://arxiv.org').href; break; } catch {}
+      }
+    }
+    meta.htmlAvailable = !!htmlUrl;
+    meta.htmlUrl = htmlUrl;
+  }
+  return meta;
 }
 function parseArxivAtom(xml, id, parseDocument) {
   const doc = parseDocument(xml, 'application/xml');
@@ -134,7 +147,7 @@ function matchArxivEntry(xml, meta, parseDocument) {
   return null;
 }
 async function enrichFromArxiv(meta, request, parseDocument) {
-  if (meta.arxiv || !parseDocument) return;
+  if (meta.arxiv || meta._arxivEnriched || !parseDocument) return;
   const title = compact(meta.title).replace(/["\\]/g, ' ');
   try {
     const response = await request('https://export.arxiv.org/api/query?search_query=' + encodeURIComponent('ti:"' + title + '"') + '&max_results=5');
@@ -144,6 +157,7 @@ async function enrichFromArxiv(meta, request, parseDocument) {
     meta.candidates.push(...candidate.candidates);
     if (!meta.abstract && candidate.abstract) { meta.abstract = candidate.abstract;meta.abstractSource = candidate.url; }
   } catch { /* arXiv 暂不可用时，仍继续尝试已知的出版来源。 */ }
+  finally { meta._arxivEnriched = true; }
 }
 async function openPdfCandidates(meta, request, parseDocument) {
   await enrichFromArxiv(meta, request, parseDocument);
@@ -157,7 +171,8 @@ async function openPdfCandidates(meta, request, parseDocument) {
   return candidates.filter((c, i, arr) => c.url && arr.findIndex(x => x.url === c.url) === i);
 }
 function figureScore(caption, url, paperTitle = '') {
-  const text = (caption + ' ' + url).toLowerCase();
+  const normalizedUrl = String(url || '').replace(/[_-]+/g, ' ');
+  const text = (caption + ' ' + url + ' ' + normalizedUrl).toLowerCase();
   let score = 0;
   for (const [pattern, weight] of [[/\bframework\b/,3],[/\boverview\b/,4],[/\barchitecture\b/,4],[/\bpipeline\b/,3],[/\bproposed\b/,1],[/network (?:structure|design)/,2],[/system[_-]overview/,3]]) if(pattern.test(text))score+=weight;
   if (/^(?:fig(?:ure)?\.?\s*\d+\s*[:.\u2013-]?\s*)?(?:system overview|system architecture)\s*[.:]/i.test(caption.trim())) score += 4;
@@ -198,12 +213,566 @@ function automaticFigure(candidates) {
   const first=candidates[0];
   return first&&first.score>=5&&(!candidates[1]||first.score-candidates[1].score>=2)?first:null;
 }
+const MAX_ARCHIVE_BYTES = 80 * 1024 * 1024;
+const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
+const MAX_TAR_ENTRIES = 5000;
+const MAX_FIGURE_BYTES = 20 * 1024 * 1024;
+
+async function gunzipBytes(buffer, maxBytes = MAX_UNPACKED_BYTES) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer || 0);
+  if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  if (typeof DecompressionStream !== 'function') throw new Error('当前环境不支持 gzip 解压。');
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error('源码压缩包解压体积超过限制。');
+    }
+    chunks.push(value);
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+function normalizeArchivePath(rawPath) {
+  let cleaned = String(rawPath || '').replace(/\\/g, '/').trim();
+  while (cleaned.startsWith('./')) cleaned = cleaned.slice(2);
+  cleaned = cleaned.replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+  if (!cleaned || /[\x00-\x1f]/.test(cleaned)) return '';
+  const parts = cleaned.split('/').filter(part => part && part !== '.');
+  if (!parts.length || parts.some(part => part === '..')) return '';
+  return parts.join('/');
+}
+
+function readTarString(bytes, start, end) {
+  let stop = start;
+  while (stop < end && bytes[stop] !== 0) stop++;
+  return new TextDecoder('utf-8').decode(bytes.subarray(start, stop));
+}
+
+function parseTarSize(bytes, offset) {
+  if (bytes[offset + 124] & 0x80) {
+    let size = 0;
+    for (let i = 125; i < 136; i++) size = size * 256 + bytes[i];
+    return size;
+  }
+  const raw = readTarString(bytes, offset + 124, offset + 136).trim();
+  if (!raw) return 0;
+  const parsed = parseInt(raw, 8);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : -1;
+}
+
+function validTarHeader(bytes, offset) {
+  if (offset + 512 > bytes.length) return false;
+  const magic = readTarString(bytes, offset + 257, offset + 263);
+  if (magic.startsWith('ustar')) return true;
+  const stored = parseInt(readTarString(bytes, offset + 148, offset + 156).trim(), 8);
+  if (!Number.isFinite(stored)) return false;
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 32 : bytes[offset + i];
+  return sum === stored;
+}
+
+function parsePaxPath(bytes) {
+  const text = new TextDecoder('utf-8').decode(bytes);
+  let pos = 0;
+  let found = '';
+  while (pos < text.length) {
+    const space = text.indexOf(' ', pos);
+    if (space < 0) break;
+    const len = Number(text.slice(pos, space));
+    if (!Number.isFinite(len) || len <= 0) break;
+    const record = text.slice(space + 1, pos + len).replace(/\n$/, '');
+    if (record.startsWith('path=')) found = record.slice(5);
+    pos += len;
+  }
+  return found;
+}
+
+function parseTar(bytes) {
+  const files = new Map();
+  if (!(bytes instanceof Uint8Array) || bytes.length < 512 || isPdf(bytes)) return files;
+  if (!validTarHeader(bytes, 0)) return files;
+  let offset = 0;
+  let entries = 0;
+  let longName = '';
+  let paxName = '';
+  while (offset + 512 <= bytes.length && entries < MAX_TAR_ENTRIES) {
+    let zero = true;
+    for (let i = 0; i < 512; i++) {
+      if (bytes[offset + i] !== 0) { zero = false; break; }
+    }
+    if (zero) break;
+    entries++;
+    const size = parseTarSize(bytes, offset);
+    if (size < 0) break;
+    const typeByte = bytes[offset + 156];
+    const typeflag = typeByte === 0 ? '0' : String.fromCharCode(typeByte);
+    const dataStart = offset + 512;
+    const dataEnd = Math.min(dataStart + size, bytes.length);
+    const padded = Math.ceil(size / 512) * 512;
+    if (typeflag === 'L') {
+      longName = new TextDecoder('utf-8').decode(bytes.subarray(dataStart, dataEnd)).replace(/\0+$/, '');
+      offset = dataStart + padded;
+      continue;
+    }
+    if (typeflag === 'x') {
+      const candidate = parsePaxPath(bytes.subarray(dataStart, dataEnd));
+      if (candidate) paxName = candidate;
+      offset = dataStart + padded;
+      continue;
+    }
+    const name = readTarString(bytes, offset, offset + 100);
+    const prefix = readTarString(bytes, offset + 345, offset + 500);
+    const rawPath = paxName || longName || (prefix ? prefix + '/' + name : name);
+    longName = '';
+    paxName = '';
+    if ((typeflag === '0' || typeflag === '7') && size <= MAX_FIGURE_BYTES && dataStart + size <= bytes.length) {
+      const normPath = normalizeArchivePath(rawPath);
+      if (normPath && (/\.(?:tex|png|jpe?g|gif|webp|pdf)$/i.test(normPath) || normPath.toLowerCase() === '00readme.json')) {
+        files.set(normPath, bytes.subarray(dataStart, dataStart + size));
+      }
+    }
+    offset = dataStart + padded;
+  }
+  return files;
+}
+
+function stripTexComments(tex) {
+  let out = '';
+  let i = 0;
+  while (i < tex.length) {
+    const ch = tex[i];
+    if (ch === '\\') {
+      out += tex[i] + (tex[i + 1] || '');
+      i += 2;
+      continue;
+    }
+    if (ch === '%') {
+      while (i < tex.length && tex[i] !== '\n' && tex[i] !== '\r') i++;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function skipWhitespace(text, index) {
+  let i = index;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
+function skipBracketArg(text, index) {
+  let i = skipWhitespace(text, index);
+  if (text[i] !== '[') return { value: '', end: index, found: false };
+  const start = i + 1;
+  let depth = 1;
+  i++;
+  while (i < text.length && depth > 0) {
+    if (text[i] === '\\') { i += 2; continue; }
+    if (text[i] === '[') depth++;
+    else if (text[i] === ']') depth--;
+    i++;
+  }
+  if (depth !== 0) return { value: '', end: index, found: false };
+  return { value: text.slice(start, i - 1), end: i, found: true };
+}
+
+function extractBraceArg(text, index) {
+  let i = skipWhitespace(text, index);
+  if (text[i] !== '{') return { value: '', end: index, found: false };
+  const start = i + 1;
+  let depth = 1;
+  i++;
+  while (i < text.length && depth > 0) {
+    if (text[i] === '\\') { i += 2; continue; }
+    if (text[i] === '{') depth++;
+    else if (text[i] === '}') depth--;
+    i++;
+  }
+  if (depth !== 0) return { value: '', end: index, found: false };
+  return { value: text.slice(start, i - 1), end: i, found: true };
+}
+
+function stripCommandWithArgs(text, cmd, argCount) {
+  let out = '';
+  let i = 0;
+  const re = new RegExp('\\\\' + cmd + '\\b\\*?', 'g');
+  while (i < text.length) {
+    re.lastIndex = i;
+    const match = re.exec(text);
+    if (!match) { out += text.slice(i); break; }
+    out += text.slice(i, match.index);
+    let pos = re.lastIndex;
+    const opt = skipBracketArg(text, pos);
+    if (opt.found) pos = opt.end;
+    let ok = true;
+    for (let a = 0; a < argCount; a++) {
+      const arg = extractBraceArg(text, pos);
+      if (!arg.found) { ok = false; break; }
+      pos = arg.end;
+    }
+    if (!ok) {
+      out += match[0];
+      i = re.lastIndex;
+    } else {
+      i = pos;
+    }
+  }
+  return out;
+}
+
+function unwrapCommandKeepLastArg(text, cmd, skipFirstBraceArgs = 0) {
+  let out = '';
+  let i = 0;
+  const re = new RegExp('\\\\' + cmd + '(?![a-zA-Z])', 'g');
+  while (i < text.length) {
+    re.lastIndex = i;
+    const match = re.exec(text);
+    if (!match) { out += text.slice(i); break; }
+    out += text.slice(i, match.index);
+    let pos = re.lastIndex;
+    const opt = skipBracketArg(text, pos);
+    if (opt.found) pos = opt.end;
+    let ok = true;
+    for (let a = 0; a < skipFirstBraceArgs; a++) {
+      const skipArg = extractBraceArg(text, pos);
+      if (!skipArg.found) { ok = false; break; }
+      pos = skipArg.end;
+    }
+    const target = ok ? extractBraceArg(text, pos) : { found: false };
+    if (!target.found) {
+      out += match[0];
+      i = re.lastIndex;
+    } else {
+      out += target.value;
+      i = target.end;
+    }
+  }
+  return out;
+}
+
+function cleanTexCaption(raw) {
+  const mathTokens = [];
+  let text = String(raw || '');
+  // Protect inline math ($...$ and \(...\)) so inner LaTeX commands stay intact.
+  let protectedText = '';
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && text[i + 1] === '(') {
+      let j = i + 2;
+      while (j < text.length && !(text[j] === '\\' && text[j + 1] === ')')) j += text[j] === '\\' ? 2 : 1;
+      if (j < text.length) {
+        const idx = mathTokens.length;
+        mathTokens.push('$' + text.slice(i + 2, j).trim() + '$');
+        protectedText += '\uE000PBMATH' + idx + '\uE001';
+        i = j + 1;
+        continue;
+      }
+    }
+    if (text[i] === '\\') {
+      protectedText += text[i] + (text[i + 1] || '');
+      i++;
+      continue;
+    }
+    if (text[i] === '$' && text[i + 1] !== '$') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '$') j += text[j] === '\\' ? 2 : 1;
+      if (j < text.length) {
+        const idx = mathTokens.length;
+        mathTokens.push('$' + text.slice(i + 1, j).trim() + '$');
+        protectedText += '\uE000PBMATH' + idx + '\uE001';
+        i = j;
+        continue;
+      }
+    }
+    protectedText += text[i];
+  }
+  text = protectedText;
+  text = stripCommandWithArgs(text, 'label', 1);
+  text = stripCommandWithArgs(text, 'vspace', 1);
+  text = stripCommandWithArgs(text, 'hspace', 1);
+  for (let pass = 0; pass < 4; pass++) {
+    const before = text;
+    for (const cmd of ['textbf', 'textit', 'emph', 'text', 'textrm', 'textsf', 'texttt', 'textsc', 'underline', 'textnormal', 'mbox', 'hbox', 'textup', 'textsl', 'url']) {
+      text = unwrapCommandKeepLastArg(text, cmd, 0);
+    }
+    text = unwrapCommandKeepLastArg(text, 'textcolor', 1);
+    text = unwrapCommandKeepLastArg(text, 'href', 1);
+    if (text === before) break;
+  }
+  text = text
+    .replace(/\\(?:centering|small|footnotesize|scriptsize|normalsize|noindent|protect)\b/g, ' ')
+    .replace(/\\\\(?:\[[^\]]*\])?/g, ' ')
+    .replace(/~/g, ' ')
+    .replace(/\\&/g, '&')
+    .replace(/\\%/g, '%')
+    .replace(/\\_/g, '_')
+    .replace(/\\#/g, '#')
+    .replace(/\\\$/g, '$')
+    .replace(/---/g, '—')
+    .replace(/--/g, '–')
+    .replace(/``|''/g, '"')
+    .replace(/[{}]/g, '')
+    .replace(/\uE000PBMATH(\d+)\uE001/g, (_, idx) => mathTokens[Number(idx)] || '');
+  return compact(text);
+}
+
+function findEntryKey(files, rawPath) {
+  const norm = normalizeArchivePath(rawPath);
+  if (!norm) return '';
+  if (files.has(norm)) return norm;
+  const lower = norm.toLowerCase();
+  for (const key of files.keys()) {
+    if (key.toLowerCase() === lower) return key;
+  }
+  return '';
+}
+
+function resolveTexFileKey(files, refPath, currentDir) {
+  const cleanRef = String(refPath || '').trim().replace(/^["']|["']$/g, '');
+  if (!cleanRef) return '';
+  const bases = [];
+  if (currentDir) bases.push(currentDir + '/' + cleanRef);
+  bases.push(cleanRef);
+  for (const base of bases) {
+    const candidates = /\.tex$/i.test(base) ? [base] : [base + '.tex', base];
+    for (const cand of candidates) {
+      const hit = findEntryKey(files, cand);
+      if (hit && /\.tex$/i.test(hit)) return hit;
+    }
+  }
+  return '';
+}
+
+function expandTexIncludes(files, entryKey, depth = 0, visited = new Set()) {
+  if (!entryKey || depth > 10 || visited.has(entryKey)) return '';
+  visited.add(entryKey);
+  const raw = new TextDecoder('utf-8').decode(files.get(entryKey));
+  const clean = stripTexComments(raw);
+  const currentDir = entryKey.includes('/') ? entryKey.slice(0, entryKey.lastIndexOf('/')) : '';
+  const re = /\\(?:input|include|subfile)\b/g;
+  let out = '';
+  let i = 0;
+  while (i < clean.length) {
+    re.lastIndex = i;
+    const match = re.exec(clean);
+    if (!match) { out += clean.slice(i); break; }
+    out += clean.slice(i, match.index);
+    const arg = extractBraceArg(clean, re.lastIndex);
+    if (!arg.found) {
+      out += match[0];
+      i = re.lastIndex;
+      continue;
+    }
+    const targetKey = resolveTexFileKey(files, arg.value, currentDir);
+    if (targetKey) out += '\n' + expandTexIncludes(files, targetKey, depth + 1, visited) + '\n';
+    i = arg.end;
+  }
+  return out;
+}
+
+function selectTopLevelTexKey(files) {
+  const readmeKey = findEntryKey(files, '00README.json');
+  if (readmeKey) {
+    try {
+      const json = JSON.parse(new TextDecoder('utf-8').decode(files.get(readmeKey)));
+      const top = Array.isArray(json?.sources) ? json.sources.find(s => s?.usage === 'toplevel')?.filename : '';
+      const hit = resolveTexFileKey(files, top, '');
+      if (hit) return hit;
+    } catch {}
+  }
+  const texKeys = [...files.keys()].filter(k => /\.tex$/i.test(k));
+  const candidates = [];
+  for (const key of texKeys) {
+    const text = new TextDecoder('utf-8').decode(files.get(key));
+    if (/\\documentclass\b/.test(text) && /\\begin\{document\}/.test(text)) {
+      const isRoot = !key.includes('/');
+      const baseName = key.split('/').pop().toLowerCase();
+      const preferred = ['main.tex', 'paper.tex', 'ms.tex'].includes(baseName) ? 1 : 0;
+      candidates.push({ key, rank: (isRoot ? 10 : 0) + preferred * 5, len: text.length });
+    }
+  }
+  candidates.sort((a, b) => b.rank - a.rank || b.len - a.len);
+  return candidates[0]?.key || '';
+}
+
+function extractGraphicsPaths(tex) {
+  const dirs = [];
+  const re = /\\graphicspath\b/g;
+  let match;
+  while ((match = re.exec(tex))) {
+    const outer = extractBraceArg(tex, re.lastIndex);
+    if (!outer.found) continue;
+    let pos = 0;
+    while (pos < outer.value.length) {
+      const inner = extractBraceArg(outer.value, pos);
+      if (!inner.found) break;
+      const dir = normalizeArchivePath(inner.value);
+      if (dir) dirs.push(dir);
+      pos = inner.end;
+    }
+  }
+  return dirs;
+}
+
+function resolveGraphicFile(files, rawPath, graphicsPaths) {
+  const cleanRef = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+  if (!cleanRef) return '';
+  const prefixes = ['', ...graphicsPaths];
+  const exts = /\.[a-z0-9]+$/i.test(cleanRef) ? [''] : ['', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf'];
+  for (const prefix of prefixes) {
+    const joined = prefix ? prefix + '/' + cleanRef : cleanRef;
+    for (const ext of exts) {
+      const hit = findEntryKey(files, joined + ext);
+      if (hit) return hit;
+    }
+  }
+  return '';
+}
+
+function extractFigureGraphics(block) {
+  const graphics = [];
+  const re = /\\includegraphics\*?(?![a-zA-Z])/g;
+  let i = 0;
+  while (i < block.length) {
+    re.lastIndex = i;
+    const match = re.exec(block);
+    if (!match) break;
+    let pos = re.lastIndex;
+    const opt = skipBracketArg(block, pos);
+    if (opt.found) pos = opt.end;
+    const arg = extractBraceArg(block, pos);
+    if (!arg.found) { i = re.lastIndex; continue; }
+    const pageMatch = opt.found ? /\bpage\s*=\s*(\d+)/i.exec(opt.value) : null;
+    graphics.push({ path: arg.value, page: pageMatch ? Number(pageMatch[1]) : 1 });
+    i = arg.end;
+  }
+  return graphics;
+}
+
+function extractFigureCaption(block) {
+  const re = /\\caption\*?(?![a-zA-Z])/g;
+  let lastCaption = '';
+  let i = 0;
+  while (i < block.length) {
+    re.lastIndex = i;
+    const match = re.exec(block);
+    if (!match) break;
+    let pos = re.lastIndex;
+    const opt = skipBracketArg(block, pos);
+    if (opt.found) pos = opt.end;
+    const arg = extractBraceArg(block, pos);
+    if (!arg.found) { i = re.lastIndex; continue; }
+    lastCaption = arg.value;
+    i = arg.end;
+  }
+  return lastCaption;
+}
+
+function parseTexFigureCandidates(files, pageUrl, paperTitle = '') {
+  if (!(files instanceof Map) || !files.size) return [];
+  const topKey = selectTopLevelTexKey(files);
+  let expanded = '';
+  if (topKey) {
+    expanded = expandTexIncludes(files, topKey);
+  } else {
+    const texKeys = [...files.keys()].filter(k => /\.tex$/i.test(k)).sort();
+    expanded = texKeys.map(k => stripTexComments(new TextDecoder('utf-8').decode(files.get(k)))).join('\n');
+  }
+  if (!expanded) return [];
+  const graphicsPaths = extractGraphicsPaths(expanded);
+  const docStart = expanded.indexOf('\\begin{document}');
+  const docEnd = expanded.lastIndexOf('\\end{document}');
+  const body = docStart >= 0
+    ? expanded.slice(docStart + '\\begin{document}'.length, docEnd > docStart ? docEnd : expanded.length)
+    : expanded;
+  const tokenRe = /\\appendix\b|\\maketitlesupplementary\b|\\begin\{(figure\*?|wrapfigure|SCfigure)\}/g;
+  let inAppendix = false;
+  let mainCount = 0;
+  let suppCount = 0;
+  const candidates = [];
+  let cursor = 0;
+  while (cursor < body.length) {
+    tokenRe.lastIndex = cursor;
+    const match = tokenRe.exec(body);
+    if (!match) break;
+    if (match[0] === '\\appendix' || match[0] === '\\maketitlesupplementary') {
+      inAppendix = true;
+      cursor = tokenRe.lastIndex;
+      continue;
+    }
+    const env = match[1];
+    const endTag = '\\end{' + env + '}';
+    const endIdx = body.indexOf(endTag, tokenRe.lastIndex);
+    if (endIdx < 0) break;
+    const block = body.slice(tokenRe.lastIndex, endIdx);
+    cursor = endIdx + endTag.length;
+    const rawCaption = extractFigureCaption(block);
+    const captionBody = cleanTexCaption(rawCaption);
+    if (!captionBody) continue;
+    if (inAppendix) suppCount++;
+    else mainCount++;
+    const number = inAppendix ? 'S' + suppCount : String(mainCount);
+    const graphics = extractFigureGraphics(block);
+    if (graphics.length !== 1) continue;
+    const resolvedPath = resolveGraphicFile(files, graphics[0].path, graphicsPaths);
+    if (!resolvedPath) continue;
+    const fileBytes = files.get(resolvedPath);
+    if (!fileBytes || !fileBytes.byteLength) continue;
+    const kind = imageExtension(fileBytes) ? 'image' : isPdf(fileBytes) ? 'pdf' : '';
+    if (!kind) continue;
+    const labelMatch = /\\label\{([^}]+)\}/.exec(block);
+    const label = labelMatch ? labelMatch[1].trim() : '';
+    const caption = /^(?:Fig\.?|Figure)\s*/i.test(captionBody)
+      ? captionBody
+      : 'Fig. ' + number + ': ' + captionBody;
+    const score = figureScore(caption, resolvedPath + (label ? ' ' + label : ''), paperTitle);
+    candidates.push({
+      url: '',
+      sourcePath: resolvedPath,
+      data: fileBytes,
+      kind,
+      page: graphics[0].page || 1,
+      caption,
+      number,
+      pageUrl,
+      anchor: '',
+      score
+    });
+  }
+  return candidates.sort((a, b) => b.score - a.score);
+}
+
 async function fetchFigures(meta, request, parseDocument) {
   await enrichFromArxiv(meta,request,parseDocument);
-  const sources=meta.arxiv?['https://arxiv.org/html/'+meta.arxiv]:[meta.url];
+  const sources=meta.arxiv?(meta.htmlAvailable!==false?[meta.htmlUrl||('https://arxiv.org/html/'+meta.arxiv)]:[]):[meta.url];
   for(const source of sources){
     if(!source)continue;
     try{const response=await request(source);const candidates=parseFigureCandidates(response.text,source,parseDocument,meta.title);if(candidates.length)return candidates;}catch{}
+  }
+  if (meta.arxiv) {
+    try {
+      const response = await request('https://arxiv.org/src/' + meta.arxiv, 120000);
+      if (response?.arrayBuffer && response.arrayBuffer.byteLength <= MAX_ARCHIVE_BYTES) {
+        const raw = await gunzipBytes(response.arrayBuffer);
+        const files = parseTar(raw);
+        const pageUrl = 'https://arxiv.org/abs/' + meta.arxiv;
+        const candidates = parseTexFigureCandidates(files, pageUrl, meta.title);
+        if (candidates.length) return candidates;
+      }
+    } catch {}
   }
   return [];
 }
@@ -219,7 +788,8 @@ function insertMainFigure(text, imagePath, figure) {
   const start='<!-- paper-main-figure:start -->',end='<!-- paper-main-figure:end -->';
   if(text.includes(start))return text;
   const caption=compact(figure.caption);
-  const block=start+'\n![['+imagePath+']]\n\n'+caption+'\n\n[原文图示来源](<'+figure.pageUrl+'#'+(figure.anchor||'')+'>)\n'+end+'\n\n';
+  const sourceHref=figure.anchor?figure.pageUrl+'#'+figure.anchor:figure.pageUrl;
+  const block=start+'\n![['+imagePath+']]\n\n'+caption+'\n\n[原文图示来源](<'+sourceHref+'>)\n'+end+'\n\n';
   // 摘要优先展示，主图放在摘要之后、阅读笔记之前。
   const fm=/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
   const split=fm?fm[0].length:0,body=text.slice(split);
@@ -279,4 +849,4 @@ function buildNote(meta, pdf, folder, imported, templateBody) {
     (localPdf ? '[打开本地 PDF](<' + encodeURI('paper.pdf') + '>)\n\n' : '> PDF 暂未下载，可使用“论文导入：为当前论文补入本地 PDF”。\n\n') +
     '## 中文摘要\n\n中文翻译待补充。\n\n## 原文摘要\n\n' + (meta.abstract || '来源未提供摘要，待补充。') + (meta.abstract?'\n\n摘要来源：['+(meta.abstractSource||meta.url)+']('+(meta.abstractSource||meta.url)+')':'')+'\n\n'+(templateBody??paperBody(meta.readingDepth));
 }
-module.exports = { paperFolder, translationEndpoint, parseInput, canonicalArxiv, canonicalDoi, samePaper, safeName, parseArxivHtml, parseArxivAtom, fromCrossref, fetchMetadata, matchArxivEntry, enrichFromArxiv, openPdfCandidates, figureScore, parseFigureCandidates, automaticFigure, fetchFigures, imageExtension, insertMainFigure, isPdf, paperBody, originalAbstract, moveAbstractsToTop, insertTranslation, templateMarkdown, buildNote };
+module.exports = { paperFolder, translationEndpoint, parseInput, canonicalArxiv, canonicalDoi, samePaper, safeName, parseArxivHtml, parseArxivAtom, fromCrossref, fetchMetadata, matchArxivEntry, enrichFromArxiv, openPdfCandidates, figureScore, parseFigureCandidates, automaticFigure, gunzipBytes, parseTar, cleanTexCaption, parseTexFigureCandidates, fetchFigures, imageExtension, insertMainFigure, isPdf, paperBody, originalAbstract, moveAbstractsToTop, insertTranslation, templateMarkdown, buildNote };

@@ -1,7 +1,16 @@
 'use strict';
-const { Plugin, Modal, FuzzySuggestModal, Notice, setIcon, requestUrl, normalizePath, PluginSettingTab, Setting } = require('obsidian');
+const { Plugin, Modal, FuzzySuggestModal, Notice, setIcon, addIcon, requestUrl, normalizePath, PluginSettingTab, Setting, loadPdfJs } = require('obsidian');
 const core = require('./core');
-const DEFAULT_SETTINGS={papersFolder:'论文笔记',defaultDepth:'粗读',translationEnabled:false,translationBaseUrl:'',translationModel:''};
+const PAPER_BRIDGE_ICON_ID = 'paper-bridge';
+const PAPER_BRIDGE_ICON_SVG = '<g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M26 60V18a6 6 0 0 1 6-6h25l17 17v31"/>' +
+  '<path d="M57 12v15a2 2 0 0 0 2 2h15"/>' +
+  '<path d="M37 33h13M37 46h26"/>' +
+  '<path d="M12 60h76"/>' +
+  '<path d="M20 60v28M80 60v28"/>' +
+  '<path d="M20 88c12-20 48-20 60 0"/>' +
+  '</g>';
+const DEFAULT_SETTINGS={papersFolder:'论文笔记',defaultDepth:'粗读',compactProperties:true,translationEnabled:false,translationBaseUrl:'',translationModel:''};
 const SECRET_NAME='paper-bridge-api-key';
 const PROVIDER_ICONS = {"deepseek": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>DeepSeek</title><path d=\"M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z\" fill=\"#4D6BFE\"></path></svg>", "kimi": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>Kimi</title><path d=\"M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z\" fill=\"#1783FF\"></path><path d=\"M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z\" fill=\"currentColor\"></path></svg>", "qwen": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>Qwen</title><path d=\"M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z\" fill=\"#082dff\"></path></svg>", "minimax": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>Minimax</title><defs><linearGradient id=\"lobe-icons-minimax-_R_0_\" x1=\"0%\" x2=\"100.182%\" y1=\"50.057%\" y2=\"50.057%\"><stop offset=\"0%\" stop-color=\"#E2167E\"></stop><stop offset=\"100%\" stop-color=\"#FE603C\"></stop></linearGradient></defs><path d=\"M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z\" fill=\"url(#lobe-icons-minimax-_R_0_)\" fill-rule=\"nonzero\"></path></svg>", "glm": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>Zhipu</title><path d=\"M11.991 23.503a.24.24 0 00-.244.248.24.24 0 00.244.249.24.24 0 00.245-.249.24.24 0 00-.22-.247l-.025-.001zM9.671 5.365a1.697 1.697 0 011.099 2.132l-.071.172-.016.04-.018.054c-.07.16-.104.32-.104.498-.035.71.47 1.279 1.186 1.314h.366c1.309.053 2.338 1.173 2.286 2.523-.052 1.332-1.152 2.38-2.478 2.327h-.174c-.715.018-1.274.64-1.239 1.368 0 .124.018.23.053.337.209.373.54.658.96.8.75.23 1.517-.125 1.9-.782l.018-.035c.402-.64 1.17-.96 1.92-.711.854.284 1.378 1.226 1.099 2.167a1.661 1.661 0 01-2.077 1.102 1.711 1.711 0 01-.907-.711l-.017-.035c-.2-.323-.463-.58-.851-.711l-.056-.018a1.646 1.646 0 00-1.954.746 1.66 1.66 0 01-1.065.764 1.677 1.677 0 01-1.989-1.279c-.209-.906.332-1.83 1.257-2.043a1.51 1.51 0 01.296-.035h.018c.68-.071 1.151-.622 1.116-1.333a1.307 1.307 0 00-.227-.693 2.515 2.515 0 01-.366-1.403 2.39 2.39 0 01.366-1.208c.14-.195.21-.444.227-.693.018-.71-.506-1.261-1.186-1.332l-.07-.018a1.43 1.43 0 01-.299-.07l-.05-.019a1.7 1.7 0 01-1.047-2.114 1.68 1.68 0 012.094-1.101zm-5.575 10.11c.26-.264.639-.367.994-.27.355.096.633.379.728.74.095.362-.007.748-.267 1.013-.402.41-1.053.41-1.455 0a1.062 1.062 0 010-1.482zm14.845-.294c.359-.09.738.024.992.297.254.274.344.665.237 1.025-.107.36-.396.634-.756.718-.551.128-1.1-.22-1.23-.781a1.05 1.05 0 01.757-1.26zm-.064-4.39c.314.32.49.753.49 1.206 0 .452-.176.886-.49 1.206-.315.32-.74.5-1.185.5-.444 0-.87-.18-1.184-.5a1.727 1.727 0 010-2.412 1.654 1.654 0 012.369 0zm-11.243.163c.364.484.447 1.128.218 1.691a1.665 1.665 0 01-2.188.923c-.855-.36-1.26-1.358-.907-2.228a1.68 1.68 0 011.33-1.038c.593-.08 1.183.169 1.547.652zm11.545-4.221c.368 0 .708.2.892.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.892.524c-.568 0-1.03-.47-1.03-1.048 0-.579.462-1.048 1.03-1.048zm-14.358 0c.368 0 .707.2.891.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.891.524c-.569 0-1.03-.47-1.03-1.048 0-.579.461-1.048 1.03-1.048zm10.031-1.475c.925 0 1.675.764 1.675 1.706s-.75 1.705-1.675 1.705-1.674-.763-1.674-1.705c0-.942.75-1.706 1.674-1.706zm-2.626-.684c.362-.082.653-.356.761-.718a1.062 1.062 0 00-.238-1.028 1.017 1.017 0 00-.996-.294c-.547.14-.881.7-.752 1.257.13.558.675.907 1.225.783zm0 16.876c.359-.087.644-.36.75-.72a1.062 1.062 0 00-.237-1.019 1.018 1.018 0 00-.985-.301 1.037 1.037 0 00-.762.717c-.108.361-.017.754.239 1.028.245.263.606.377.953.305l.043-.01zM17.19 3.5a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64a.631.631 0 00-.628.64c0 .355.28.64.628.64zm-10.38 0a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64a.631.631 0 00-.628.64c0 .355.279.64.628.64zm-5.182 7.852a.631.631 0 00-.628.64c0 .354.28.639.628.639a.63.63 0 00.627-.606l.001-.034a.62.62 0 00-.628-.64zm5.182 9.13a.631.631 0 00-.628.64c0 .355.279.64.628.64a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm10.38.018a.631.631 0 00-.628.64c0 .355.28.64.628.64a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64zm5.182-9.148a.631.631 0 00-.628.64c0 .354.279.639.628.639a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm-.384-4.992a.24.24 0 00.244-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249c0 .142.122.249.244.249zM11.991.497a.24.24 0 00.245-.248A.24.24 0 0011.99 0a.24.24 0 00-.244.249c0 .133.108.236.223.247l.021.001zM2.011 6.36a.24.24 0 00.245-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249.24.24 0 00.244.249zm0 11.263a.24.24 0 00-.243.248.24.24 0 00.244.249.24.24 0 00.244-.249.252.252 0 00-.244-.248zm19.995-.018a.24.24 0 00-.245.248.24.24 0 00.245.25.24.24 0 00.244-.25.252.252 0 00-.244-.248z\" fill=\"#3859FF\" fill-rule=\"nonzero\"></path></svg>", "mimo": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>XiaomiMiMo</title><path d=\"M.958 15.936a.459.459 0 01.459.44v2.729a.46.46 0 01-.918 0v-2.729a.459.459 0 01.459-.44zm4.814-2.035a.46.46 0 01.553.45v4.754a.458.458 0 11-.918 0V15.48L3.74 17.202a.462.462 0 01-.655.016.462.462 0 01-.065-.082L.628 14.67a.459.459 0 01.658-.637l2.124 2.187 2.127-2.188a.46.46 0 01.235-.13zm2.068.004a.46.46 0 01.458.445v4.755a.46.46 0 01-.458.458.459.459 0 01-.458-.458V14.35a.459.459 0 01.458-.445zm1.973 2.014a.46.46 0 01.46.457v2.729a.46.46 0 01-.784.324.46.46 0 01-.134-.324v-2.729a.46.46 0 01.458-.458zm.002-2.045a.458.458 0 01.328.157l2.127 2.19 2.125-2.19a.459.459 0 01.784.318v4.756a.46.46 0 01-.455.458.46.46 0 01-.458-.458V15.48l-1.667 1.723a.46.46 0 01-.65.008l-.005-.005c0-.002-.002-.002-.004-.003l-2.455-2.534a.46.46 0 01-.008-.667.461.461 0 01.338-.128zm6.797 1.206a.46.46 0 01.53.651A1.966 1.966 0 0019.81 18.4a.462.462 0 01.623.18.46.46 0 01-.181.624 2.863 2.863 0 01-1.38.353l-.142-.004a2.88 2.88 0 01-2.393-4.263.461.461 0 01.274-.21zm.864-.931a2.884 2.884 0 013.915 3.914.46.46 0 01-.402.24l-.057-.004a.458.458 0 01-.164-.055.46.46 0 01-.182-.622 1.967 1.967 0 00-2.669-2.67.459.459 0 11-.441-.803zM9.59 6.368c1.481 0 1.696 1.202 1.696 1.654v2.648h-.917v-.432c-.26.346-.792.535-1.36.535-.133 0-1.289-.03-1.384-1.136-.082-.932.675-1.61 2.053-1.61h.691c0-.563-.367-.886-.983-.886-.44.013-.864.174-1.2.458l-.36-.664c.484-.379 1.012-.567 1.764-.567zm4.427.1c1.263 0 2.082.97 2.083 2.15 0 1.181-.824 2.154-2.083 2.154-1.26 0-2.084-.972-2.084-2.152 0-1.18.82-2.153 2.084-2.153zm6.801.015c.68 0 1.202.465 1.197 1.548v2.642H21.1V8.29c0-.312-.002-.98-.63-.98s-.628.667-.628.838v2.524h-.89V8.148c0-.17-.001-.838-.63-.838-.628 0-.628.668-.628.98v2.383h-.917v-4.03h.917V7a1.22 1.22 0 01.947-.516c.398 0 .76.193.982.686a1.321 1.321 0 011.195-.686zm-18.093.872l1.457-1.772H5.32L3.311 8.07l2.14 2.602H4.24L2.725 8.796 1.21 10.672H0L2.138 8.07.13 5.583h1.138l1.458 1.772zm4.149 3.317h-.916V6.644h.916v4.028zm16.99 0h-.916V6.644h.916v4.028zM9.925 8.71c-1.055 0-1.359.412-1.326.742.032.329.324.537.757.537a1.013 1.013 0 001.014-.968l.002-.31h-.447zM14.018 7.3c-.663 0-1.184.487-1.184 1.32 0 .832.52 1.32 1.184 1.32.662 0 1.182-.49 1.182-1.32 0-.832-.52-1.32-1.182-1.32zM6.417 5.001a.568.568 0 01.587.582.588.588 0 01-1.175 0A.57.57 0 016.417 5zm16.991 0a.57.57 0 01.592.582.588.588 0 01-1.174 0 .57.57 0 01.357-.542.572.572 0 01.225-.04z\"></path></svg>", "volcengine": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>Volcengine</title><path d=\"M19.44 10.153l-2.936 11.586a.215.215 0 00.214.261h5.87a.215.215 0 00.214-.261l-2.95-11.586a.214.214 0 00-.412 0zM3.28 12.778l-2.275 8.96A.214.214 0 001.22 22h4.532a.212.212 0 00.214-.165.214.214 0 000-.097l-2.276-8.96a.214.214 0 00-.41 0z\" fill=\"#00E5E5\"></path><path d=\"M7.29 5.359L3.148 21.738a.215.215 0 00.203.261h8.29a.214.214 0 00.215-.261L7.7 5.358a.214.214 0 00-.41 0z\" fill=\"#006EFF\"></path><path d=\"M14.44.15a.214.214 0 00-.41 0L8.366 21.739a.214.214 0 00.214.261H19.9a.216.216 0 00.171-.078.214.214 0 00.044-.183L14.439.15z\" fill=\"#006EFF\"></path><path d=\"M10.278 7.741L6.685 21.736a.214.214 0 00.214.264h7.17a.215.215 0 00.214-.264L10.688 7.741a.214.214 0 00-.41 0z\" fill=\"#00E5E5\"></path></svg>"};
 const PRESETS = [
@@ -99,8 +108,10 @@ class ImportModal extends Modal {
     this.contentEl.addClass('pb-import');
     const header=this.contentEl.createDiv({cls:'pb-import-header'});
     const headingIcon=header.createSpan({cls:'pb-heading-icon',attr:{'aria-hidden':'true'}});
-    setIcon(headingIcon,'book-open');
-    header.createEl('h2',{text:'导入论文'});
+    setIcon(headingIcon,PAPER_BRIDGE_ICON_ID);
+    const headingCopy=header.createDiv({cls:'pb-import-heading-copy'});
+    headingCopy.createEl('h2',{text:'导入论文'});
+    headingCopy.createEl('p',{text:'支持 arXiv、IEEE Xplore 链接或 DOI，秒建笔记并后台补全全文与主图',cls:'pb-import-subtitle'});
     const field=(parent,name,label,placeholder)=>{
       const row=parent.createDiv({cls:'pb-field'});
       row.createEl('label',{text:label,attr:{for:'pb-import-'+name}});
@@ -124,9 +135,10 @@ class ImportModal extends Modal {
     extra.createEl('summary',{text:'补充来源与本地 PDF'});
     const extraFields=extra.createDiv({cls:'pb-extra-fields'});
     extraFields.createEl('p',{text:'通常无需填写。来源访问受限，或已有全文时再补充。',cls:'pb-description'});
-    this.doi=field(extraFields,'doi','补充 DOI','IEEE 页面无法读取时填写');
-    this.pdfUrl=field(extraFields,'pdf','PDF 直链','可公开访问的 PDF 地址');
-    const localRow=extraFields.createDiv({cls:'pb-field'});
+    const extraGrid=extraFields.createDiv({cls:'pb-extra-grid'});
+    this.doi=field(extraGrid,'doi','补充 DOI','IEEE 页面无法读取时填写');
+    this.pdfUrl=field(extraGrid,'pdf','PDF 直链','可公开访问的 PDF 地址');
+    const localRow=extraFields.createDiv({cls:'pb-field pb-file-field'});
     localRow.createEl('label',{text:'本地 PDF',attr:{for:'pb-import-file'}});
     this.picker=localRow.createEl('input',{type:'file',attr:{id:'pb-import-file',accept:'.pdf,application/pdf'}});
     this.picker.onchange=()=>{this.localFile=this.picker.files?.[0]||null;};
@@ -134,8 +146,12 @@ class ImportModal extends Modal {
     this.feedback.hidden=true;
     const footer=this.contentEl.createDiv({cls:'pb-import-footer'});
     const context=footer.createDiv({cls:'pb-import-context'});
-    context.createSpan({text:'保存到 '+this.plugin.settings.papersFolder});
-    context.createEl('small',{text:this.plugin.settings.translationEnabled?'摘要翻译已开启':'摘要翻译已关闭'});
+    const folderChip=context.createSpan({cls:'pb-context-chip'});
+    const folderIcon=folderChip.createSpan({cls:'pb-context-icon',attr:{'aria-hidden':'true'}});
+    setIcon(folderIcon,'folder');
+    folderChip.createSpan({text:'保存到 '+this.plugin.settings.papersFolder});
+    const transActive=!!this.plugin.settings.translationEnabled;
+    context.createSpan({cls:'pb-context-status',text:transActive?'摘要翻译已开启':'摘要翻译已关闭',attr:{'data-active':String(transActive)}});
     const actions=footer.createDiv({cls:'pb-import-actions'});
     this.cancel=actions.createEl('button',{text:'取消'});this.cancel.onclick=()=>this.close();
     this.submit=actions.createEl('button',{text:'导入论文',cls:'mod-cta'});
@@ -170,38 +186,90 @@ class ImportModal extends Modal {
       else meta.readingDepth=this.readingDepth;
       existing = this.plugin.findExisting(source, meta);
       if (existing) { await this.plugin.open(existing);new Notice('已找到同一篇论文，未覆盖你的笔记。');this.close();return; }
-      this.setStatus('已获取《' + meta.title + '》，正在获取 PDF…');
+      this.setStatus('已获取《' + meta.title + '》，正在创建阅读笔记…');
       let pdf = null, pdfData = null;
       if (this.localFile) {
         if (this.localFile.size > 80 * 1024 * 1024) throw new Error('本地 PDF 超过 80 MB，请手动放入论文文件夹。');
         pdfData = await this.localFile.arrayBuffer();
         if (!core.isPdf(pdfData)) throw new Error('选中的本地文件不是有效 PDF。');
         pdf = { version: '本地 PDF（版本待核对）', url: '' };
-      } else {
-        let candidates = await core.openPdfCandidates(meta, request, parseDocument);
-        if (this.pdfUrl.value.trim()) candidates.unshift({ url: this.pdfUrl.value.trim(), version: '用户提供的 PDF（版本待核对）' });
-        for (const candidate of candidates) {
-          try {
-            const response = await request(candidate.url,120000);
-            if (core.isPdf(response.arrayBuffer) && response.arrayBuffer.byteLength <= 80 * 1024 * 1024) {
-              pdfData = response.arrayBuffer;pdf = candidate;break;
-            }
-          } catch { /* 无法访问的全文不阻止创建元数据笔记。 */ }
-        }
       }
+      const customPdfUrl = this.pdfUrl.value.trim();
       const result = await this.plugin.savePaper(source, meta, pdf, pdfData);
-      if(this.plugin.settings.translationEnabled){
-        this.setStatus('正在翻译摘要（仅发送至设置中的翻译服务）…');
-        await this.plugin.translateAbstract(result.note,meta.abstract).catch(err=>new Notice('中文摘要待补充：'+err.message,9000));
-      }
-      this.setStatus('正在查找论文方法主图…');
-      const figureResult=await this.plugin.addMainFigure(result.note,meta,false).catch(()=>false);
-      await this.plugin.open(result.note);this.close();
-      if(!figureResult)new Notice('笔记已导入，主图尚未自动确定。可运行“为当前论文拉取／选择方法主图”。',8000);
-      new Notice(result.pdfSaved ? '论文已导入，PDF 已保存；标签留空。' : '论文笔记已创建，PDF 待补充。可登录出版社下载后补入本地文件。', 8000);
+      await this.plugin.open(result.note);
+      this.close();
+      const pending = [];
+      if (!result.pdfSaved) pending.push('PDF');
+      if (this.plugin.settings.translationEnabled) pending.push('中文摘要');
+      pending.push('方法主图');
+      new Notice('笔记框架已创建，后台正在并行获取 ' + pending.join('、') + '…', 5000);
+      this.plugin.lastEnrichment = this.plugin.enrichImportedNote(result.note, meta, { needPdf: !result.pdfSaved, pdfUrl: customPdfUrl }).catch(() => null);
     } catch (err) { this.setStatus('导入未完成：'+err.message,'error');if(!sourceValid){this.source.setAttr('aria-invalid','true');this.source.focus();} }
     finally { this.setBusy(false); }
   }
+}
+async function renderPdfFigureToPng(pdfBytes, pageNumber = 1, pdfjsLoader = loadPdfJs) {
+  if (typeof pdfjsLoader !== 'function') throw new Error('当前 Obsidian 版本不支持内置 PDF 渲染。');
+  const pdfjsLib = await pdfjsLoader();
+  const data = pdfBytes instanceof Uint8Array ? pdfBytes.slice() : new Uint8Array(pdfBytes);
+  const doc = await pdfjsLib.getDocument({ data }).promise;
+  let canvas;
+  try {
+    const targetPage = Math.min(Math.max(1, Number(pageNumber) || 1), doc.numPages || 1);
+    const page = await doc.getPage(targetPage);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const longest = Math.max(baseViewport.width, baseViewport.height, 1);
+    const scale = Math.min(4, Math.max(1.5, 2400 / longest), 4096 / longest);
+    const viewport = page.getViewport({ scale });
+    canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('无法初始化图像画布。');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(new Error('无法将架构图转换为 PNG。')), 'image/png');
+    });
+    return await blob.arrayBuffer();
+  } finally {
+    if (canvas) { canvas.width = 0; canvas.height = 0; }
+    await doc.destroy?.().catch?.(() => {});
+  }
+}
+const PAPER_PROPERTY_ICONS = {
+  '类型': { icon: 'folder-kanban', tone: 'slate' },
+  '阅读状态': { icon: 'bookmark-check', tone: 'amber' },
+  '阅读深度': { icon: 'layers', tone: 'violet' },
+  '标题': { icon: 'heading-1', tone: 'slate' },
+  '作者': { icon: 'users', tone: 'blue' },
+  '年份': { icon: 'calendar', tone: 'blue' },
+  '发表日期': { icon: 'calendar-days', tone: 'blue' },
+  'doi': { icon: 'fingerprint', tone: 'violet' },
+  'arxiv': { icon: 'file-code-2', tone: 'rose' },
+  '期刊或会议': { icon: 'landmark', tone: 'ochre' },
+  '原文链接': { icon: 'globe', tone: 'blue' },
+  '摘要来源': { icon: 'quote', tone: 'slate' },
+  '导入日期': { icon: 'clock', tone: 'slate' },
+  'pdf状态': { icon: 'file-check-2', tone: 'green' },
+  'pdf版本': { icon: 'file-badge', tone: 'slate' },
+  'pdf来源': { icon: 'download', tone: 'blue' },
+  '本地pdf': { icon: 'file-text', tone: 'green' },
+  'tags': { icon: 'tag', tone: 'violet' },
+  'cover': { icon: 'image', tone: 'rose' },
+  '阅读模板': { icon: 'layout-template', tone: 'violet' }
+};
+function paperValueTone(key, fm) {
+  const entry = Object.entries(fm || {}).find(([k]) => k.toLowerCase() === key);
+  const val = String(entry?.[1] ?? '').trim();
+  if (!val) return '';
+  if (key === '阅读状态') return val === '已读' ? 'green' : val === '阅读中' ? 'blue' : val === '待读' ? 'amber' : '';
+  if (key === '阅读深度') return val === '精读' ? 'violet' : val === '自定义' ? 'rose' : val === '粗读' ? 'slate' : '';
+  if (key === 'pdf状态') return val === '已下载' ? 'green' : val === '待补充' ? 'amber' : '';
+  if (key === '期刊或会议') return 'ochre';
+  if (key === 'arxiv') return 'rose';
+  return '';
 }
 module.exports = class PaperBridge extends Plugin {
   paperTemplate(depth='粗读') { return {fm:{'类型':'论文笔记','阅读状态':'待读','阅读深度':depth==='精读'?'精读':'粗读','作者':[],'年份':'','DOI':'',tags:[],cover:''},body:'## 中文摘要\n\n中文翻译待补充。\n\n## 原文摘要\n\n来源未提供摘要，待补充。\n\n'+core.paperBody(depth)}; }
@@ -217,6 +285,9 @@ module.exports = class PaperBridge extends Plugin {
     this.addSettingTab(new PaperBridgeSettings(this.app,this));
     this.importing = new Set();
     this.translating = new Set();
+    this.noteLocks = new Map();
+    this.fetchingPdf = new Set();
+    this.fetchingFigure = new Set();
     this.addCommand({id:'translate-abstract',name:'为当前论文补充中文摘要',checkCallback:checking=>{
       const file=this.app.workspace.getActiveFile();
       const valid=!!file&&this.app.metadataCache.getFileCache(file)?.frontmatter?.['类型']==='论文笔记';
@@ -224,7 +295,8 @@ module.exports = class PaperBridge extends Plugin {
       return valid;
     }});
     this.addCommand({ id: 'import-paper', name: '导入论文：arXiv／IEEE／DOI', callback: () => new ImportModal(this).open() });
-    this.addRibbonIcon('download', '导入论文', () => new ImportModal(this).open());
+    if (typeof addIcon === 'function') addIcon(PAPER_BRIDGE_ICON_ID, PAPER_BRIDGE_ICON_SVG);
+    this.addRibbonIcon(PAPER_BRIDGE_ICON_ID, '导入论文', () => new ImportModal(this).open());
     this.addCommand({id:'import-main-figure',name:'为当前论文拉取／选择方法主图',checkCallback:checking=>{
       const file=this.app.workspace.getActiveFile();
       const valid=!!file&&this.app.metadataCache.getFileCache(file)?.frontmatter?.['类型']==='论文笔记';
@@ -243,6 +315,100 @@ module.exports = class PaperBridge extends Plugin {
       if (valid && !checking) this.attachLocal(file);
       return valid;
     }});
+    if (typeof this.registerEvent === 'function' && typeof this.app?.workspace?.on === 'function') {
+      this.registerEvent(this.app.workspace.on('file-open', () => this.refreshPaperProperties()));
+      this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.refreshPaperProperties()));
+      this.registerEvent(this.app.workspace.on('layout-change', () => this.refreshPaperProperties()));
+      if (typeof this.app?.metadataCache?.on === 'function') {
+        this.registerEvent(this.app.metadataCache.on('changed', () => this.refreshPaperProperties()));
+      }
+    }
+    if (typeof this.app?.workspace?.onLayoutReady === 'function') {
+      this.app.workspace.onLayoutReady(() => this.refreshPaperProperties());
+    } else {
+      this.refreshPaperProperties();
+    }
+  }
+  onunload() {
+    this.app?.workspace?.iterateAllLeaves?.(leaf => {
+      for (const container of leaf.view?.containerEl?.querySelectorAll?.('.metadata-container') || []) {
+        this.clearPaperProperties(container);
+      }
+    });
+  }
+  clearPaperProperties(container) {
+    container?.classList?.remove('pb-paper-properties', 'pb-props-compact');
+    if (container?.dataset) delete container.dataset.pbPropsExpanded;
+    container?.querySelector?.('.pb-props-toggle')?.remove?.();
+    for (const prop of container?.querySelectorAll?.('.metadata-property') || []) {
+      prop.removeAttribute?.('data-pb-tone');
+      prop.removeAttribute?.('data-pb-icon-tone');
+      prop.removeAttribute?.('data-pb-icon');
+    }
+  }
+  refreshPaperProperties(resetOverrides = false) {
+    this.app?.workspace?.iterateAllLeaves?.(leaf => {
+      const file = leaf.view?.file;
+      const fm = file ? this.app?.metadataCache?.getFileCache?.(file)?.frontmatter : null;
+      const isPaper = fm?.['类型'] === '论文笔记';
+      for (const container of leaf.view?.containerEl?.querySelectorAll?.('.metadata-container') || []) {
+        if (!isPaper) {
+          this.clearPaperProperties(container);
+          continue;
+        }
+        container.classList?.add('pb-paper-properties');
+        if (resetOverrides && container.dataset) delete container.dataset.pbPropsExpanded;
+        const syncState = () => {
+          const compact = container.dataset?.pbPropsExpanded
+            ? container.dataset.pbPropsExpanded !== 'true'
+            : !!this.settings?.compactProperties;
+          container.classList?.toggle('pb-props-compact', compact);
+          return compact;
+        };
+        const compact = syncState();
+        for (const prop of container.querySelectorAll?.('.metadata-property') || []) {
+          const key = (prop.getAttribute?.('data-property-key') || '').toLowerCase();
+          if (!key) continue;
+          const valueTone = paperValueTone(key, fm);
+          if (valueTone) prop.setAttribute?.('data-pb-tone', valueTone);
+          else prop.removeAttribute?.('data-pb-tone');
+          const spec = PAPER_PROPERTY_ICONS[key];
+          if (spec) {
+            prop.setAttribute?.('data-pb-icon-tone', valueTone || spec.tone);
+            const iconEl = prop.querySelector?.('.metadata-property-icon');
+            if (iconEl && prop.getAttribute?.('data-pb-icon') !== spec.icon && typeof setIcon === 'function') {
+              setIcon(iconEl, spec.icon);
+              prop.setAttribute?.('data-pb-icon', spec.icon);
+            }
+          } else {
+            prop.removeAttribute?.('data-pb-icon-tone');
+          }
+        }
+        const heading = container.querySelector?.('.metadata-properties-heading');
+        if (!heading) continue;
+        let toggle = heading.querySelector?.('.pb-props-toggle');
+        if (!toggle && typeof document !== 'undefined') {
+          toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'pb-props-toggle';
+          toggle.addEventListener('mousedown', event => event.stopPropagation());
+          toggle.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const currentlyCompact = container.classList?.contains('pb-props-compact');
+            if (container.dataset) container.dataset.pbPropsExpanded = currentlyCompact ? 'true' : 'false';
+            const nextCompact = syncState();
+            toggle.textContent = nextCompact ? '展开全部属性' : '收起次要属性';
+            toggle.setAttribute('aria-expanded', String(!nextCompact));
+          });
+          heading.appendChild(toggle);
+        }
+        if (toggle) {
+          toggle.textContent = compact ? '展开全部属性' : '收起次要属性';
+          toggle.setAttribute?.('aria-expanded', String(!compact));
+        }
+      }
+    });
   }
   findExisting(source, meta = {}) {
     return this.app.vault.getMarkdownFiles().find(file => {
@@ -250,9 +416,20 @@ module.exports = class PaperBridge extends Plugin {
       return fm['类型'] === '论文笔记' && core.samePaper(fm, source, meta);
     });
   }
+  async withNoteLock(path, fn) {
+    const locks = this.noteLocks || (this.noteLocks = new Map());
+    const previous = locks.get(path) || Promise.resolve();
+    const next = previous.catch(() => {}).then(fn);
+    const tracked = next.finally(() => {
+      if (locks.get(path) === tracked) locks.delete(path);
+    });
+    locks.set(path, tracked);
+    return next;
+  }
   async translateAbstract(note, abstract) {
-    if(this.translating.has(note.path))throw new Error('这篇摘要正在翻译，请稍等。');
-    this.translating.add(note.path);
+    const translating = this.translating || (this.translating = new Set());
+    if(translating.has(note.path))throw new Error('这篇摘要正在翻译，请稍等。');
+    translating.add(note.path);
     try {
       const text=await this.app.vault.read(note);
       if(core.insertTranslation(text,'test','test')===text)return;
@@ -263,8 +440,8 @@ module.exports = class PaperBridge extends Plugin {
       const provider=this.currentProvider();
       const model=provider?.model;
       const translated=await this.requestTranslation(abstract,provider);
-      await this.app.vault.process(note,current=>core.insertTranslation(current,translated,model));
-    } finally {this.translating.delete(note.path);}
+      await this.withNoteLock(note.path,()=>this.app.vault.process(note,current=>core.insertTranslation(current,translated,model)));
+    } finally {translating.delete(note.path);}
   }
   async addProvider(preset) {
     const provider={id:'custom-'+crypto.randomUUID(),preset:preset.id,name:preset.name,
@@ -357,40 +534,139 @@ module.exports = class PaperBridge extends Plugin {
     } finally { this.importing.delete(key); }
   }
   async addMainFigure(note,meta,interactive) {
-    const newImport=!!meta;
-    const original=await this.app.vault.read(note);
-    const fm=this.app.metadataCache.getFileCache(note)?.frontmatter||{};
-    if(original.includes('<!-- paper-main-figure:start -->')||fm.cover){
-      if(interactive)new Notice('这篇已有封面或主图，已保留；若需重新选择，请先清空 cover 并移除旧主图区块。',8000);
-      return true;
+    const fetchingFigure = this.fetchingFigure || (this.fetchingFigure = new Set());
+    if (fetchingFigure.has(note.path)) {
+      if (interactive) throw new Error('正在获取这篇论文的方法主图，请稍等。');
+      return false;
     }
-    if(!meta)meta={title:fm['标题']||note.basename,authors:Array.isArray(fm['作者'])?fm['作者']:String(fm['作者']||'').split(/[,，]/).map(x=>x.trim()),doi:core.canonicalDoi(fm.DOI),arxiv:fm.arXiv||'',url:fm['原文链接']||fm.DOI,candidates:[]};
-    if(interactive)new Notice('正在查找论文图示与方法架构图…');
-    const candidates=await core.fetchFigures(meta,request,parseDocument);
-    let chosen=core.automaticFigure(candidates);
-    if(!chosen){
-      if(!interactive)return false;
-      if(!candidates.length)throw new Error('来源没有可读取的单图 HTML 图示。暂不从 PDF 猜测主图；可手动将架构图放进 images 并设置 cover。');
-      chosen=await this.chooseFigure(candidates);
-      if(!chosen)return false;
+    fetchingFigure.add(note.path);
+    try {
+      const newImport=!!meta;
+      const original=await this.app.vault.read(note);
+      const fm=this.app.metadataCache.getFileCache(note)?.frontmatter||{};
+      if(original.includes('<!-- paper-main-figure:start -->')||fm.cover){
+        if(interactive)new Notice('这篇已有封面或主图，已保留；若需重新选择，请先清空 cover 并移除旧主图区块。',8000);
+        return true;
+      }
+      if(!meta)meta={title:fm['标题']||note.basename,authors:Array.isArray(fm['作者'])?fm['作者']:String(fm['作者']||'').split(/[,，]/).map(x=>x.trim()),doi:core.canonicalDoi(fm.DOI),arxiv:fm.arXiv||'',url:fm['原文链接']||fm.DOI,candidates:[]};
+      if(interactive)new Notice('正在查找论文图示与方法架构图…');
+      const candidates=await core.fetchFigures(meta,request,parseDocument);
+      let chosen=core.automaticFigure(candidates);
+      if(!chosen){
+        if(!interactive)return false;
+        if(!candidates.length)throw new Error('来源没有可读取的单图 HTML 或 TeX 源码图示。暂不从整篇论文 PDF 猜测主图；可手动将架构图放进 images 并设置 cover。');
+        chosen=await this.chooseFigure(candidates);
+        if(!chosen)return false;
+      }
+      let imageData;
+      if(chosen.data){
+        imageData=chosen.kind==='pdf'
+          ? await renderPdfFigureToPng(chosen.data,chosen.page||1)
+          : chosen.data.buffer.slice(chosen.data.byteOffset,chosen.data.byteOffset+chosen.data.byteLength);
+      }else{
+        const response=await request(chosen.url);
+        imageData=response.arrayBuffer;
+      }
+      const ext=core.imageExtension(imageData);
+      if(!ext||imageData.byteLength>20*1024*1024)throw new Error('图像格式暂不支持或文件超过 20 MB，未修改封面。');
+      const saved = await this.withNoteLock(note.path, async () => {
+        // 新建笔记的 metadataCache 可能尚未就绪，使用导入上下文确定图片目录。
+        const dir=(newImport||fm['导入日期'])&&note.parent.path!==core.paperFolder(this.settings.papersFolder)?note.parent.path+'/images':note.parent.path+'/'+core.safeName(note.basename,100)+'-assets/images';
+        await this.folder(dir);
+        let path=normalizePath(dir+'/main-figure'+(chosen.number?'-fig'+core.safeName(chosen.number,10):'')+'.'+ext),index=1;
+        const base=path.slice(0,-ext.length-1);
+        while(this.app.vault.getAbstractFileByPath(path))path=base+'-'+(index++)+'.'+ext;
+        await this.app.vault.createBinary(path,imageData);
+        // 下载期间若用户已设置 cover，则保留用户的新选择。
+        let applied=false;
+        await this.app.fileManager.processFrontMatter(note,props=>{if(!props.cover){props.cover='[['+path+']]';if(!props.arXiv&&meta.arxiv)props.arXiv=meta.arxiv;applied=true;}});
+        if(!applied){if(interactive)new Notice('检测到你已设置封面，保留你的选择；下载的图片已存入 images。');return false;}
+        await this.app.vault.process(note,text=>core.insertMainFigure(text,path,chosen));
+        return true;
+      });
+      if(saved&&interactive)new Notice('方法主图已存入 images，同时用于正文顶部和 cover。',7000);
+      return saved;
+    } finally { fetchingFigure.delete(note.path); }
+  }
+  async attachDownloadedPdf(note, meta, pdfUrlOverride = '') {
+    const fetchingPdf = this.fetchingPdf || (this.fetchingPdf = new Set());
+    if (fetchingPdf.has(note.path)) return false;
+    fetchingPdf.add(note.path);
+    try {
+      const candidates = await core.openPdfCandidates(meta, request, parseDocument);
+      if (pdfUrlOverride) candidates.unshift({ url: pdfUrlOverride, version: '用户提供的 PDF（版本待核对）' });
+      let pdf = null, pdfData = null;
+      for (const candidate of candidates) {
+        try {
+          const response = await request(candidate.url, 120000);
+          if (core.isPdf(response.arrayBuffer) && response.arrayBuffer.byteLength <= 80 * 1024 * 1024) {
+            pdfData = response.arrayBuffer;
+            pdf = candidate;
+            break;
+          }
+        } catch { /* 无法访问的全文不阻止创建元数据笔记。 */ }
+      }
+      if (!pdf) return false;
+      return await this.withNoteLock(note.path, async () => {
+        const pdfPath = normalizePath(note.parent.path + '/paper.pdf');
+        if (this.app.vault.getAbstractFileByPath(pdfPath)) return true;
+        await this.app.vault.createBinary(pdfPath, pdfData);
+        await this.app.fileManager.processFrontMatter(note, props => {
+          props['PDF状态'] = '已下载';
+          props['PDF版本'] = pdf.version;
+          props['PDF来源'] = pdf.url || '';
+          props['本地PDF'] = '[[' + pdfPath + ']]';
+          if (!props.arXiv && meta.arxiv) props.arXiv = meta.arxiv;
+        });
+        await this.app.vault.process(note, text => text.replace('> PDF 暂未下载，可使用“论文导入：为当前论文补入本地 PDF”。', '[打开本地 PDF](<paper.pdf>)'));
+        return true;
+      });
+    } catch {
+      return false;
+    } finally {
+      fetchingPdf.delete(note.path);
     }
-    const response=await request(chosen.url);
-    const ext=core.imageExtension(response.arrayBuffer);
-    if(!ext||response.arrayBuffer.byteLength>20*1024*1024)throw new Error('图像格式暂不支持或文件超过 20 MB，未修改封面。');
-    // 新建笔记的 metadataCache 可能尚未就绪，使用导入上下文确定图片目录。
-    const dir=(newImport||fm['导入日期'])&&note.parent.path!==core.paperFolder(this.settings.papersFolder)?note.parent.path+'/images':note.parent.path+'/'+core.safeName(note.basename,100)+'-assets/images';
-    await this.folder(dir);
-    let path=normalizePath(dir+'/main-figure'+(chosen.number?'-fig'+core.safeName(chosen.number,10):'')+'.'+ext),index=1;
-    const base=path.slice(0,-ext.length-1);
-    while(this.app.vault.getAbstractFileByPath(path))path=base+'-'+(index++)+'.'+ext;
-    await this.app.vault.createBinary(path,response.arrayBuffer);
-    // 下载期间若用户已设置 cover，则保留用户的新选择。
-    let applied=false;
-    await this.app.fileManager.processFrontMatter(note,props=>{if(!props.cover){props.cover='[['+path+']]';if(!props.arXiv&&meta.arxiv)props.arXiv=meta.arxiv;applied=true;}});
-    if(!applied){if(interactive)new Notice('检测到你已设置封面，保留你的选择；下载的图片已存入 images。');return false;}
-    await this.app.vault.process(note,text=>core.insertMainFigure(text,path,chosen));
-    if(interactive)new Notice('方法主图已存入 images，同时用于正文顶部和 cover。',7000);
-    return true;
+  }
+  async enrichImportedNote(note, meta, { needPdf = true, pdfUrl = '' } = {}) {
+    let translateTask = Promise.resolve(null);
+    if (this.settings.translationEnabled && meta.abstract) {
+      translateTask = this.translateAbstract(note, meta.abstract)
+        .then(() => ({ ok: true }))
+        .catch(err => ({ ok: false, error: err }));
+    }
+    if (!meta.arxiv && !meta._arxivEnriched) {
+      const hadAbstract = !!meta.abstract;
+      await core.enrichFromArxiv(meta, request, parseDocument);
+      if (!hadAbstract && meta.abstract) {
+        await this.withNoteLock(note.path, async () => {
+          await this.app.fileManager?.processFrontMatter?.(note, props => {
+            if (!props['摘要来源']) props['摘要来源'] = meta.abstractSource || meta.url;
+            if (!props.arXiv && meta.arxiv) props.arXiv = meta.arxiv;
+          });
+          await this.app.vault.process(note, text =>
+            text.includes('## 原文摘要\n\n来源未提供摘要，待补充。')
+              ? text.replace('## 原文摘要\n\n来源未提供摘要，待补充。', '## 原文摘要\n\n' + meta.abstract + '\n\n摘要来源：[' + (meta.abstractSource || meta.url) + '](' + (meta.abstractSource || meta.url) + ')')
+              : text
+          );
+        });
+        if (this.settings.translationEnabled) {
+          translateTask = this.translateAbstract(note, meta.abstract)
+            .then(() => ({ ok: true }))
+            .catch(err => ({ ok: false, error: err }));
+        }
+      }
+    }
+    const pdfTask = needPdf ? this.attachDownloadedPdf(note, meta, pdfUrl) : Promise.resolve(true);
+    const figureTask = this.addMainFigure(note, meta, false).catch(() => false);
+    const [pdfSaved, figureSaved, translationResult] = await Promise.all([pdfTask, figureTask, translateTask]);
+    if (translationResult && !translationResult.ok) {
+      new Notice('中文摘要待补充：' + translationResult.error.message, 9000);
+    }
+    if (!figureSaved) {
+      new Notice('笔记已导入，主图尚未自动确定。可运行“为当前论文拉取／选择方法主图”。', 8000);
+    }
+    new Notice(pdfSaved ? '论文已导入，PDF 已保存；标签留空。' : '论文笔记已创建，PDF 待补充。可登录出版社下载后补入本地文件。', 8000);
+    return { pdfSaved, figureSaved, translationResult };
   }
   chooseFigure(candidates) {
     return new Promise(resolve=>{
@@ -400,8 +676,9 @@ module.exports = class PaperBridge extends Plugin {
       const select=modal.contentEl.createEl('select');
       candidates.forEach((f,i)=>select.createEl('option',{text:f.caption.slice(0,150),value:String(i)}));
       const caption=modal.contentEl.createEl('p',{text:candidates[0].caption});
-      const source=modal.contentEl.createEl('a',{text:'查看原文图示',href:candidates[0].pageUrl+'#'+candidates[0].anchor});source.target='_blank';
-      select.onchange=()=>{caption.textContent=candidates[Number(select.value)].caption;source.href=candidates[Number(select.value)].pageUrl+'#'+candidates[Number(select.value)].anchor;};
+      const figureHref=f=>f.anchor?f.pageUrl+'#'+f.anchor:f.pageUrl;
+      const source=modal.contentEl.createEl('a',{text:'查看原文图示',href:figureHref(candidates[0])});source.target='_blank';
+      select.onchange=()=>{caption.textContent=candidates[Number(select.value)].caption;source.href=figureHref(candidates[Number(select.value)]);};
       const save=modal.contentEl.createEl('button',{text:'用作正文主图和封面',cls:'mod-cta'});
       save.onclick=()=>{picked=true;resolve(candidates[Number(select.value)]);modal.close();};
       modal.onClose=()=>{if(!picked)resolve(null);};modal.open();
@@ -409,7 +686,7 @@ module.exports = class PaperBridge extends Plugin {
   }
   async open(file) { await this.app.workspace.getLeaf(false).openFile(file); }
   async retryPdf(note) {
-    if(this.retrying){new Notice('正在补全论文，请稍等。');return;}
+    if(this.retrying||this.fetchingPdf?.has(note.path)){new Notice(this.fetchingPdf?.has(note.path)?'后台正在下载这篇论文的 PDF，请稍等。':'正在补全论文，请稍等。');return;}
     this.retrying=true;
     try {
       const fm=this.app.metadataCache.getFileCache(note)?.frontmatter||{};
@@ -467,13 +744,39 @@ module.exports = class PaperBridge extends Plugin {
 
 class PaperBridgeSettings extends PluginSettingTab {
   constructor(app,plugin){super(app,plugin);this.plugin=plugin;}
-  display(){
-    const {containerEl}=this;containerEl.empty();containerEl.addClass('pb-settings');
-    containerEl.createEl('h2',{text:'Paper Bridge'});
-    containerEl.createEl('p',{text:'设置论文的保存方式，以及可选的中文摘要翻译。',cls:'pb-description'});
+  display(options={}){
+    const {containerEl}=this;
+    const prevScrollTop=typeof containerEl.scrollTop==='number'?containerEl.scrollTop:null;
+    const restoreScroll=targetEl=>{
+      if(prevScrollTop!==null)containerEl.scrollTop=prevScrollTop;
+      const finish=()=>{
+        if(options.scrollToConnection&&targetEl?.scrollIntoView)targetEl.scrollIntoView({behavior:'smooth',block:'nearest'});
+        else if(prevScrollTop!==null)containerEl.scrollTop=prevScrollTop;
+      };
+      if(typeof requestAnimationFrame==='function')requestAnimationFrame(finish);
+      else finish();
+    };
+    containerEl.empty();containerEl.addClass('pb-settings');
     const settings=this.plugin.settings;
+    const activeSaved=this.plugin.currentProvider();
+    const editing=this.draftProvider||activeSaved;
+    const isDraft=!!this.draftProvider;
     const save=()=>this.plugin.saveData(settings);
-    containerEl.createEl('h3',{text:'导入设置',cls:'pb-section-title'});
+    const hero=containerEl.createDiv({cls:'pb-settings-header'});
+    const heroMain=hero.createDiv({cls:'pb-settings-hero-main'});
+    const heroIcon=heroMain.createSpan({cls:'pb-heading-icon',attr:{'aria-hidden':'true'}});
+    setIcon(heroIcon,PAPER_BRIDGE_ICON_ID);
+    const heroCopy=heroMain.createDiv();
+    heroCopy.createEl('h2',{text:'Paper Bridge'});
+    heroCopy.createEl('p',{text:'配置论文导入目录、阅读模板与摘要翻译服务。',cls:'pb-description'});
+    const headerPill=hero.createSpan({cls:'pb-header-pill'});
+    const sectionHeading=(iconName,headingText)=>{
+      const row=containerEl.createDiv({cls:'pb-section-heading'});
+      const icon=row.createSpan({cls:'pb-section-icon',attr:{'aria-hidden':'true'}});
+      setIcon(icon,iconName);
+      row.createEl('h3',{text:headingText,cls:'pb-section-title'});
+    };
+    sectionHeading('folder-down','导入设置');
     const imports=containerEl.createDiv({cls:'pb-settings-section'});
     const folderSetting=new Setting(imports).setName('论文保存目录').setDesc('仓库内的相对路径，每篇论文建立“年份-题目”子目录。');
     const folderError=imports.createEl('p',{cls:'pb-inline-error',attr:{id:'pb-folder-error',role:'status','aria-live':'polite'}});folderError.hidden=true;
@@ -499,28 +802,85 @@ class PaperBridgeSettings extends PluginSettingTab {
       };
       picker.open();
     }));
-    for(const path of settings.templatePaths)new Setting(imports).setName(path.split('/').pop().slice(0,-3)).setDesc(path).addButton(button=>button.setButtonText('移除').onClick(async()=>{
-      settings.templatePaths=settings.templatePaths.filter(p=>p!==path);
-      if(settings.defaultDepth===path)settings.defaultDepth='粗读';
-      await save();this.display();
+    const findTemplateFile=p=>{
+      const byPath=this.app.vault?.getAbstractFileByPath?.(p);
+      if(byPath)return byPath;
+      return this.app.vault?.getMarkdownFiles?.().find(f=>f.path===p)||null;
+    };
+    if(!settings.templatePaths.length){
+      imports.createEl('p',{cls:'pb-template-empty',text:'尚未添加自定义模板。添加后可在此打开编辑、调整顺序或移除（移除仅取消关联，不会删除原笔记）。'});
+    }
+    settings.templatePaths.forEach((path,i)=>{
+      const file=findTemplateFile(path);
+      const missing=!file||(file.extension&&file.extension.toLowerCase()!=='md');
+      const item=new Setting(imports).setName(path.split('/').pop().slice(0,-3)).setDesc(missing?path+'（文件不存在，可能已移动或删除，请重新添加或移除）':path);
+      item.settingEl?.addClass?.('pb-template-item');
+      if(missing)item.settingEl?.addClass?.('is-missing');
+      if(settings.templatePaths.length>1){
+        item.addButton(button=>button.setButtonText('上移').setDisabled(i===0).onClick(async()=>{
+          if(i===0)return;
+          const next=[...settings.templatePaths];
+          [next[i-1],next[i]]=[next[i],next[i-1]];
+          settings.templatePaths=next;
+          await save();this.display();
+        }));
+        item.addButton(button=>button.setButtonText('下移').setDisabled(i===settings.templatePaths.length-1).onClick(async()=>{
+          if(i===settings.templatePaths.length-1)return;
+          const next=[...settings.templatePaths];
+          [next[i],next[i+1]]=[next[i+1],next[i]];
+          settings.templatePaths=next;
+          await save();this.display();
+        }));
+      }
+      item.addButton(button=>button.setButtonText('打开').setDisabled(missing).onClick(async()=>{
+        const current=findTemplateFile(path);
+        if(!current||(current.extension&&current.extension.toLowerCase()!=='md')){
+          new Notice('找不到模板文件：'+path);
+          this.display();
+          return;
+        }
+        await this.plugin.open(current);
+        this.app.setting?.close?.();
+      }));
+      item.addButton(button=>button.setButtonText('移除').onClick(async()=>{
+        settings.templatePaths=settings.templatePaths.filter(p=>p!==path);
+        if(settings.defaultDepth===path)settings.defaultDepth='粗读';
+        await save();this.display();
+      }));
+    });
+    new Setting(imports).setName('精简显示论文属性卡片').setDesc('默认收起 cover、本地PDF、摘要来源等内部字段，仅展示核心学术信息；可在笔记属性右上角随时一键展开全部。').addToggle(toggle=>toggle.setValue(settings.compactProperties).onChange(async value=>{
+      settings.compactProperties=value;
+      await save();
+      this.plugin.refreshPaperProperties(true);
     }));
-    containerEl.createEl('h3',{text:'摘要翻译',cls:'pb-section-title'});
+    sectionHeading('languages','摘要翻译');
     const translation=containerEl.createDiv({cls:'pb-settings-section'});
-    let translationToggle;
+    let translationToggle,badge;
+    const syncBadges=()=>{
+      const active=!!(settings.translationEnabled&&activeSaved);
+      const label=active?'已启用 '+activeSaved.name:'未启用摘要翻译';
+      headerPill.textContent=active?'摘要翻译 · '+activeSaved.name:'摘要翻译未开启';
+      headerPill.setAttr?.('data-active',String(active));
+      if(badge){
+        badge.textContent=label;
+        badge.setAttr?.('data-active',String(active));
+      }
+    };
     new Setting(translation).setName('自动翻译摘要').setDesc('导入时将原文摘要发送至当前供应商，可能产生 API 费用。').addToggle(toggle=>{translationToggle=toggle;return toggle.setValue(settings.translationEnabled).onChange(async value=>{
       settings.translationEnabled=value;
       await save();
+      syncBadges();
     });});
     const service=containerEl.createDiv({cls:'pb-ai-service'});
     const header=service.createDiv({cls:'pb-ai-header'});
     const title=header.createDiv();
     title.createEl('h3',{text:'AI 服务'});
     title.createEl('p',{text:'选择服务商，连接你自己的模型。'});
-    const provider=this.plugin.currentProvider();
-    const badge=header.createSpan({cls:'pb-ai-badge',text:settings.translationEnabled&&provider ? '已启用 '+provider.name : '未启用摘要翻译'});
+    badge=header.createSpan({cls:'pb-ai-badge'});
+    syncBadges();
     const grid=service.createDiv({cls:'pb-provider-grid'});
     for(const preset of PRESETS){
-      const selected=provider && provider.preset===preset.id;
+      const selected=editing && editing.preset===preset.id;
       const card=grid.createEl('button',{cls:'pb-provider-option',attr:{type:'button','aria-pressed':String(!!selected)}});
       providerIcon(card,{preset:preset.id});
       const copy=card.createSpan({cls:'pb-provider-copy'});
@@ -532,56 +892,92 @@ class PaperBridgeSettings extends PluginSettingTab {
         this.selectingProvider=true;
         try{
           const existing=settings.providers.find(p=>p.preset===preset.id);
-          if(existing){settings.activeProvider=existing.id;await save();}
-          else await this.plugin.addProvider(preset);
-          this.display();
+          if(existing){
+            this.draftProvider=null;
+            settings.activeProvider=existing.id;
+            await save();
+          }else{
+            this.draftProvider={id:'custom-'+crypto.randomUUID(),preset:preset.id,name:preset.name,
+              baseUrl:preset.baseUrl,model:preset.model,keyUrl:''};
+          }
+          this.display({scrollToConnection:true});
         }catch{new Notice('供应商保存失败，请重试。');}
         finally{this.selectingProvider=false;}
       };
     }
     const providerFields=service.createDiv({cls:'pb-connection'});
     const connectionTitle=providerFields.createDiv({cls:'pb-connection-heading'});
-    connectionTitle.createEl('h3',{text:'连接配置'});
-    connectionTitle.createSpan({text:'OpenAI 兼容接口'});
+    const connectionGroup=connectionTitle.createDiv({cls:'pb-connection-title-group'});
+    const connectionIcon=connectionGroup.createSpan({cls:'pb-connection-icon',attr:{'aria-hidden':'true'}});
+    setIcon(connectionIcon,'sliders-horizontal');
+    connectionGroup.createEl('h3',{text:'连接配置'});
+    connectionTitle.createSpan({text:'OpenAI 兼容接口',cls:'pb-connection-badge'});
     const manager=new Setting(providerFields).setName('已保存配置');
-    if(provider)manager.addDropdown(select=>select.addOptions(Object.fromEntries(settings.providers.map(p=>[p.id,p.name]))).setValue(provider.id).onChange(async id=>{
+    const draftOptionKey='__pb_draft__';
+    const savedOptions=Object.fromEntries(settings.providers.map(p=>[p.id,p.name]));
+    if(isDraft)savedOptions[draftOptionKey]=editing.name+'（未保存）';
+    if(Object.keys(savedOptions).length)manager.addDropdown(select=>select.addOptions(savedOptions).setValue(isDraft?draftOptionKey:activeSaved.id).onChange(async id=>{
+      if(id===draftOptionKey)return;
+      this.draftProvider=null;
       settings.activeProvider=id;
       await save();
       this.display();
     }));
-    manager.addButton(button=>button.setButtonText('新增自定义').onClick(async()=>{
-      await this.plugin.addProvider(PRESETS[0]);
-      this.display();
+    manager.addButton(button=>button.setButtonText('新增自定义').onClick(()=>{
+      this.draftProvider={id:'custom-'+crypto.randomUUID(),preset:'custom',name:'自定义',baseUrl:'',model:'',keyUrl:''};
+      this.display({scrollToConnection:true});
     }));
-    if(!provider)return;
+    if(!editing){restoreScroll(providerFields);return;}
     let revision=0,draft='',keyInput;
+    const isCommitted=()=>!isDraft||settings.providers.some(p=>p.id===editing.id);
+    const commitProvider=async()=>{
+      if(isCommitted())return;
+      settings.providers=[...settings.providers,{...editing}];
+      settings.activeProvider=editing.id;
+      this.draftProvider=null;
+      await save();
+    };
+    const saveIfCommitted=async()=>{if(isCommitted())await save();};
     const form=providerFields.createDiv({cls:'pb-connection-form'});
-    const result=providerFields.createEl('p',{cls:'pb-connection-status',attr:{role:'status','aria-live':'polite'}});
-    result.textContent=provider.keyUrl===provider.baseUrl&&this.app.secretStorage?.getSecret(secretName(provider.id)) ? '已保存本机密钥' : '填写连接信息后验证并启用';
-    const invalidate=()=>{revision++;result.textContent='配置已更改，请重新验证';};
-    new Setting(form).setName('服务名称').addText(text=>text.setValue(provider.name).onChange(async value=>{
-      provider.name=value.trim()||'自定义';
+    const footer=providerFields.createDiv({cls:'pb-connection-footer'});
+    const result=footer.createEl('p',{cls:'pb-connection-status',attr:{role:'status','aria-live':'polite'}});
+    const setConnStatus=(text,state='pending')=>{
+      result.textContent=text;
+      result.setAttr?.('data-state',state);
+    };
+    const hasSavedKey=!!(editing.keyUrl===editing.baseUrl&&this.app.secretStorage?.getSecret(secretName(editing.id)));
+    if(this.pendingStatus?.id===editing.id){
+      setConnStatus(this.pendingStatus.text,this.pendingStatus.state);
+      this.pendingStatus=null;
+    }else if(isDraft){
+      setConnStatus('未保存草稿 · 填写 API Key 后验证并启用','pending');
+    }else{
+      setConnStatus(hasSavedKey?'已保存本机密钥':'填写连接信息后验证并启用',hasSavedKey?'ready':'pending');
+    }
+    const invalidate=()=>{revision++;setConnStatus('配置已更改，请重新验证','pending');};
+    new Setting(form).setName('服务名称').addText(text=>text.setValue(editing.name).onChange(async value=>{
+      editing.name=value.trim()||'自定义';
       invalidate();
-      await save();
+      await saveIfCommitted();
     }));
-    new Setting(form).setName('Base URL').addText(text=>text.setPlaceholder('https://api.example.com/v1').setValue(provider.baseUrl).onChange(async value=>{
-      provider.baseUrl=value.trim();
+    new Setting(form).setName('Base URL').addText(text=>text.setPlaceholder('https://api.example.com/v1').setValue(editing.baseUrl).onChange(async value=>{
+      editing.baseUrl=value.trim();
       invalidate();
-      await save();
+      await saveIfCommitted();
     }));
     let modelInput,modelSelect;
     this.modelLists ||= new Map();
-    const modelCacheKey=provider.id+' '+provider.baseUrl;
+    const modelCacheKey=editing.id+' '+editing.baseUrl;
     const cachedModels=this.modelLists.get(modelCacheKey)||[];
-    const modelChoices=models=>Object.fromEntries([...new Set([provider.model,...models].filter(Boolean))].map(model=>[model,model]));
+    const modelChoices=models=>Object.fromEntries([...new Set([editing.model,...models].filter(Boolean))].map(model=>[model,model]));
     const manualModel='__paper_bridge_manual__';
     const modelSetting=new Setting(form).setName('模型').addText(text=>{
       modelInput=text;
-      text.inputEl.hidden=!!provider.model;
-      text.setPlaceholder('填写或获取模型').setValue(provider.model).onChange(async value=>{
-        provider.model=value.trim();
+      text.inputEl.hidden=!!editing.model;
+      text.setPlaceholder('填写或获取模型').setValue(editing.model).onChange(async value=>{
+        editing.model=value.trim();
         invalidate();
-        await save();
+        await saveIfCommitted();
       });
     });
     modelSetting.addDropdown(select=>{
@@ -589,7 +985,7 @@ class PaperBridgeSettings extends PluginSettingTab {
       select.selectEl.addClass('pb-model-list');
       select.selectEl.setAttribute('aria-label','全部可用模型');
       select.addOptions({...modelChoices(cachedModels),[manualModel]:'手动输入模型…'});
-      select.setValue(provider.model||manualModel);
+      select.setValue(editing.model||manualModel);
       select.onChange(async value=>{
         if(value===manualModel){
           modelInput.inputEl.hidden=false;
@@ -597,38 +993,45 @@ class PaperBridgeSettings extends PluginSettingTab {
           return;
         }
         modelInput.inputEl.hidden=true;
-        provider.model=value;
+        editing.model=value;
         modelInput.setValue(value);
         invalidate();
-        await save();
+        await saveIfCommitted();
       });
     });
     const saveKey=async()=>{
       if(!draft.trim())return;
-      core.translationEndpoint(provider.baseUrl);
+      core.translationEndpoint(editing.baseUrl);
       if(!this.app.secretStorage)throw new Error('当前应用不支持钥匙串，请升级 Obsidian。');
-      this.app.secretStorage.setSecret(secretName(provider.id),draft.trim());
-      provider.keyUrl=provider.baseUrl;
+      this.app.secretStorage.setSecret(secretName(editing.id),draft.trim());
+      editing.keyUrl=editing.baseUrl;
+      await commitProvider();
       await save();
       draft='';
       keyInput.setValue('');
     };
     modelSetting.addButton(button=>button.setButtonText('获取模型').onClick(async()=>{
       const current=revision;
+      const wasDraft=!isCommitted();
       button.setDisabled(true);
-      result.textContent='正在获取模型…';
+      setConnStatus('正在获取模型…','pending');
       try{
         await saveKey();
-        const models=await this.plugin.fetchModels({...provider});
+        const models=await this.plugin.fetchModels({...editing});
         if(current!==revision)return;
         this.modelLists.set(modelCacheKey,models);
-        if(!provider.model&&models.length){provider.model=models[0];modelInput.setValue(provider.model);await save();}
+        if(!editing.model&&models.length){editing.model=models[0];modelInput.setValue(editing.model);await saveIfCommitted();}
+        if(wasDraft&&isCommitted()){
+          this.pendingStatus={id:editing.id,text:'已读取 '+models.length+' 个可用模型，展开下拉框查看全部；也可手动填写',state:'ready'};
+          this.display();
+          return;
+        }
         modelSelect.selectEl.empty();
         modelSelect.addOptions({...modelChoices(models),[manualModel]:'手动输入模型…'});
-        modelSelect.setValue(provider.model||manualModel);
-        modelInput.inputEl.hidden=!!provider.model;
-        result.textContent='已读取 '+models.length+' 个可用模型，展开下拉框查看全部；也可手动填写';
-      }catch(err){if(current===revision)result.textContent='获取失败 · '+err.message;}
+        modelSelect.setValue(editing.model||manualModel);
+        modelInput.inputEl.hidden=!!editing.model;
+        setConnStatus('已读取 '+models.length+' 个可用模型，展开下拉框查看全部；也可手动填写','ready');
+      }catch(err){if(current===revision)setConnStatus('获取失败 · '+err.message,'error');}
       finally{button.setDisabled(false);}
     }));
     new Setting(form).setName('API Key').addText(text=>{
@@ -637,30 +1040,48 @@ class PaperBridgeSettings extends PluginSettingTab {
       text.inputEl.autocomplete='off';
       text.setPlaceholder('留空则继续使用已保存的 Key').onChange(value=>{draft=value;invalidate();});
     });
-    const actions=providerFields.createDiv({cls:'pb-connection-actions'});
-    new Setting(actions).setName('验证并启用').addButton(button=>button.setButtonText('验证并启用').onClick(async()=>{
+    const actions=footer.createDiv({cls:'pb-connection-actions'});
+    const primaryAction=new Setting(actions).setName('验证并启用').addButton(button=>button.setButtonText('验证并启用').onClick(async()=>{
       const current=revision;
+      const wasDraft=!isCommitted();
       button.setDisabled(true);
-      result.textContent='正在验证…';
+      setConnStatus('正在验证…','pending');
       try{
         await saveKey();
-        const reply=await this.plugin.requestTranslation('This is a connection test.',{...provider});
+        const reply=await this.plugin.requestTranslation('This is a connection test.',{...editing});
         if(current!==revision)return;
+        await commitProvider();
         settings.translationEnabled=true;
         await save();
-        badge.textContent='已启用 '+provider.name;
-        result.textContent='连接成功 · '+provider.model+' · '+reply;
+        if(wasDraft){
+          this.pendingStatus={id:editing.id,text:'连接成功 · '+editing.model+' · '+reply,state:'ready'};
+          this.display();
+          return;
+        }
+        syncBadges();
+        setConnStatus('连接成功 · '+editing.model+' · '+reply,'ready');
         translationToggle?.setValue(true);
-      }catch(err){if(current===revision)result.textContent='验证失败 · '+err.message;}
+      }catch(err){if(current===revision)setConnStatus('验证失败 · '+err.message,'error');}
       finally{button.setDisabled(false);}
     }));
-    new Setting(actions).setName('删除供应商').addButton(button=>{
-      button.setButtonText('删除').onClick(async()=>{
+    primaryAction.settingEl?.addClass?.('pb-action-primary');
+    const dangerAction=new Setting(actions).setName('删除供应商').addButton(button=>{
+      button.setButtonText(isDraft?'取消':'删除').onClick(async()=>{
+        if(isDraft){
+          this.draftProvider=null;
+          this.display();
+          return;
+        }
         button.setDisabled(true);
-        try{await this.plugin.removeProvider(provider.id);this.display();}
+        try{await this.plugin.removeProvider(editing.id);this.display();}
         catch{new Notice('删除失败，请重试。');button.setDisabled(false);}
       });
     });
-    providerFields.createEl('p',{cls:'pb-ai-footnote',text:'API Key 保存在本设备 Obsidian 钥匙串。验证会发送一句示例文本，开启后自动翻译论文摘要。'});
+    dangerAction.settingEl?.addClass?.('pb-action-danger');
+    const footnote=providerFields.createEl('p',{cls:'pb-ai-footnote'});
+    const footnoteIcon=footnote.createSpan({cls:'pb-footnote-icon',attr:{'aria-hidden':'true'}});
+    setIcon(footnoteIcon,'shield-check');
+    footnote.createSpan({text:'API Key 保存在本设备 Obsidian 钥匙串。验证会发送一句示例文本，开启后自动翻译论文摘要。'});
+    restoreScroll(providerFields);
   }
 }

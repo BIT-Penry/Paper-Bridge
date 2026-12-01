@@ -14,7 +14,7 @@ For manual installation, download the [plugin ZIP](https://github.com/BIT-Penry/
 
 ## Import your first paper
 
-1. Click the download icon in the left ribbon or search for **Paper Bridge** in the command palette and choose the paper import command. The screenshot above shows the Chinese interface.
+1. Click the Paper Bridge icon in the left ribbon or search for **Paper Bridge** in the command palette and choose the paper import command. The screenshot above shows the Chinese interface.
 2. Paste a paper link or DOI, such as `10.1109/LRA.2025.3546069`. Choose **Quick Read** to record the research question, contributions, assumptions, evidence, limitations, key equations, and related notes. Choose **Deep Read** for a closer look at the method, training, deployment, and reproduction.
 3. Open the new note. The translated abstract (if enabled), original abstract, and main figure appear above the reading outline. Add your own tags as you read.
 
@@ -45,7 +45,7 @@ When translation is enabled, the selected provider receives the original abstrac
 
 Paper Bridge checks the original source for an accessible PDF. It can also match an arXiv preprint by title and authors or look up an open copy through Semantic Scholar. The note records the PDF source and version. If you have a local copy, use the command palette to attach it.
 
-To find the main figure, Paper Bridge looks for captions in the paper's HTML that describe the architecture, framework, or system overview. The note embeds the image and uses it as its cover. If the choice is ambiguous, run the main figure command on the open note and choose by caption. Papers available only as PDFs require a manually supplied figure. Supported image formats are PNG, JPEG, GIF, and WebP. The size limits are 20 MB per figure and 80 MB per PDF.
+To find the main figure, Paper Bridge looks for captions in the paper's HTML that describe the architecture, framework, or system overview, and falls back to the official arXiv TeX source bundle when no HTML version is available (rendering standalone PDF figures to PNG). The note embeds the image and uses it as its cover. If the choice is ambiguous, run the main figure command on the open note and choose by caption. Non-arXiv papers available only as PDFs require a manually supplied figure. Supported image formats are PNG, JPEG, GIF, and WebP. The size limits are 20 MB per figure and 80 MB per PDF.
 
 ## Development
 
