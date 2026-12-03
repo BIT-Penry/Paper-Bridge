@@ -397,6 +397,14 @@ body.theme-dark :is(.metadata-container.pb-paper-properties, .metadata-container
   background: var(--pb-blue-bg);
   border: 1px solid color-mix(in srgb, var(--pb-blue-fg) 22%, transparent);
 }
+:is(.metadata-container.pb-paper-properties, .metadata-container:has(.metadata-property[data-property-key="本地pdf" i])) .metadata-property[data-property-key="工作单位" i] .multi-select-pill {
+  font-size: var(--font-ui-smaller);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--pb-ochre-bg);
+  color: var(--pb-ochre-fg);
+  border: 1px solid color-mix(in srgb, var(--pb-ochre-fg) 24%, transparent);
+}
 :is(.metadata-container.pb-paper-properties, .metadata-container:has(.metadata-property[data-property-key="本地pdf" i])) .metadata-property[data-property-key="tags" i] .multi-select-pill {
   font-size: var(--font-ui-smaller);
   border-radius: 999px;
@@ -468,3 +476,14 @@ body.theme-dark :is(.metadata-container.pb-paper-properties, .metadata-container
 .pb-handle-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
 .pb-handle-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
 .pb-crop-caption-field { margin: 12px 0 8px; }
+
+/* Batch affiliation backfill modal */
+.pb-batch .pb-description { margin: 0 0 10px; }
+.pb-batch-progress-wrap { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.pb-batch-progress { width: 100%; height: 8px; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
+.pb-batch-progress-fill { width: 0%; height: 100%; border-radius: 999px; background: var(--interactive-accent); transition: width 0.2s ease; }
+.pb-batch-status { font-size: var(--font-ui-small); color: var(--text-normal); font-weight: 500; }
+.pb-batch-log { max-height: 220px; overflow-y: auto; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); display: flex; flex-direction: column; gap: 6px; font-size: var(--font-ui-smaller); line-height: 1.45; }
+.pb-batch-log-item { color: var(--text-muted); word-break: break-word; }
+.pb-batch-log-item[data-state="updated"] { color: var(--text-normal); }
+.pb-batch-log-item[data-state="error"] { color: var(--text-error); }

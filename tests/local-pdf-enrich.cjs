@@ -170,7 +170,7 @@ assert.equal(core.reconstructOpenAlexAbstract(null), '');
       tagName: tag.toUpperCase(),
       children: [],
       style: {},
-      classList: new Set(),
+      classList: new Set(String(opts.cls || '').split(/\s+/).filter(Boolean)),
       attrs: { ...(opts.type ? { type: opts.type } : {}), ...(opts.attr || {}) },
       textContent: opts.text || '',
       value: '',
@@ -241,11 +241,36 @@ assert.equal(core.reconstructOpenAlexAbstract(null), '');
           }
         }),
         requestUrl: async opts => {
-          const parsed = JSON.parse(opts.body);
+          const url = String(opts.url || '');
+          if (url.includes('api.openalex.org')) {
+            if (url.includes('10.1109%2Fopen.1')) {
+              return { status: 200, json: { authorships: [{ institutions: [{ display_name: 'Stanford University' }] }] } };
+            }
+            return { status: 404, json: {} };
+          }
+          if (url.includes('api.crossref.org')) {
+            if (url.includes('10.1109%2Fcross.2')) {
+              return {
+                status: 200,
+                json: {
+                  message: {
+                    DOI: '10.1109/cross.2',
+                    title: ['Crossref Only Paper'],
+                    author: [{ given: 'Alice', family: 'Smith', affiliation: [{ name: 'Cornell University' }] }],
+                    URL: 'https://doi.org/10.1109/cross.2'
+                  }
+                }
+              };
+            }
+            return { status: 404, json: {} };
+          }
+          const parsed = JSON.parse(opts.body || '{}');
           const sys = parsed.messages?.[0]?.content || '';
           const reply = sys.includes('论文概述')
             ? '第一段：针对传统规划依赖局部建图的问题，本文提出端到端流匹配规划架构。\n\n第二段：实机部署于 Jetson Orin NX 并接入 PX4，达到 100 Hz 控制频率。'
-            : '本文提出了一种安全的无人机轨迹生成方法。';
+            : sys.includes('科研元数据提取器')
+              ? '["National University of Defense Technology", "Nanjing University of Aeronautics and Astronautics"]'
+              : '本文提出了一种安全的无人机轨迹生成方法。';
           return { status: 200, json: { choices: [{ message: { content: reply } }] } };
         }
       };
@@ -377,6 +402,214 @@ assert.equal(core.reconstructOpenAlexAbstract(null), '');
   } finally {
     global.document = prevDoc;
   }
+
+  assert(fm['工作单位']?.includes('National University of Defense Technology'));
+
+  // 5. Affiliation normalization, multi-source structured extraction, and Page-1 AI fallback
+  assert.deepEqual(
+    core.normalizeAffiliations([
+      '1. Carnegie Mellon University, email@cmu.edu',
+      'carnegie mellon university',
+      '* ETH Zurich https://ethz.ch;',
+      '1. 3M Company',
+      'NONE',
+      'N/A',
+      '无',
+      '未知',
+      '42'
+    ]),
+    ['Carnegie Mellon University', 'ETH Zurich', '3M Company']
+  );
+
+  // fromCrossref + enrichFromOpenAlex upgrades verbose strings & supports arXiv IDs
+  const crMeta = core.fromCrossref({
+    DOI: '10.1109/LRA.2025.3546069',
+    title: ['NavRL'],
+    author: [{ given: 'Zhefan', family: 'Xu', affiliation: [{ name: 'Department of Mechanical Engineering, Carnegie Mellon University, Pittsburgh, PA, USA' }] }],
+    'container-title': ['IEEE RA-L'],
+    published: { 'date-parts': [[2025]] },
+    URL: 'https://ieeexplore.ieee.org/document/10800001/'
+  }, parseDoc);
+  assert.deepEqual(crMeta.affiliations, ['Department of Mechanical Engineering, Carnegie Mellon University, Pittsburgh, PA, USA']);
+  assert.equal(crMeta._affiliationsSource, 'crossref');
+  await core.enrichFromOpenAlex(crMeta, async url => {
+    assert(url.includes('10.1109%2Flra.2025.3546069'));
+    return {
+      json: {
+        authorships: [{ institutions: [{ display_name: 'Carnegie Mellon University' }] }]
+      }
+    };
+  });
+  assert.deepEqual(crMeta.affiliations, ['Carnegie Mellon University']);
+  assert.equal(crMeta._affiliationsSource, 'openalex-institutions');
+
+  const arxivOaMeta = { arxiv: '2608.00635', candidates: [] };
+  await core.enrichFromOpenAlex(arxivOaMeta, async url => {
+    assert(url.includes('10.48550%2Farxiv.2608.00635'));
+    return {
+      json: {
+        authorships: [
+          { institutions: [{ display_name: 'Beijing Institute of Technology' }] },
+          { institutions: [{ display_name: 'University of Hong Kong' }] }
+        ]
+      }
+    };
+  });
+  assert.deepEqual(arxivOaMeta.affiliations, ['Beijing Institute of Technology', 'University of Hong Kong']);
+
+  // parseArxivHtmlAffiliations
+  const htmlAffs = core.parseArxivHtmlAffiliations('fixture', () => ({
+    querySelectorAll: sel => sel.includes('ltx_role_affiliation')
+      ? [{ textContent: '1 Peking University\n2 Tsinghua University foo@tsinghua.edu.cn' }]
+      : []
+  }));
+  assert.deepEqual(htmlAffs, ['Peking University', 'Tsinghua University']);
+
+  // extractFirstPageHeaderText captures top header, tall IEEE footnotes, and Acknowledgments while stripping watermarks & References
+  const affPage1 = {
+    page: 1,
+    width: 612,
+    height: 792,
+    items: [
+      { str: 'Agile Quadrotor Control', x: 100, y: 740, w: 300, h: 16 },
+      { str: 'Fanxing Li, Danping Zou', x: 120, y: 710, w: 260, h: 10 },
+      { str: 'Shanghai Jiao Tong University', x: 110, y: 695, w: 280, h: 10 },
+      { str: 'Abstract—This paper investigates world models.', x: 42, y: 610, w: 230, h: 9 },
+      { str: 'I. INTRODUCTION Main body discussion here should not be included.', x: 42, y: 500, w: 230, h: 9 },
+      { str: 'Haowen Gao and Chang Wang are with National University of Defense Technology.', x: 42, y: 280, w: 230, h: 8 },
+      { str: 'The authors are with the School of Sensing, SJTU.', x: 42, y: 70, w: 230, h: 8 },
+      { str: 'Authorized licensed use limited to: BEIJING INSTITUTE OF TECHNOLOGY. Downloaded on Nov 11, 2026 from IEEE Xplore.', x: 42, y: 20, w: 520, h: 6 }
+    ]
+  };
+  const affPage8 = {
+    page: 8,
+    width: 612,
+    height: 792,
+    items: [
+      { str: 'ACKNOWLEDGMENTS', x: 42, y: 700, w: 120, h: 10 },
+      { str: 'The authors thank collaborators at ETH Zurich.', x: 42, y: 684, w: 230, h: 9 },
+      { str: 'REFERENCES', x: 42, y: 600, w: 100, h: 10 },
+      { str: '[1] Unrelated Reference University.', x: 42, y: 584, w: 220, h: 9 }
+    ]
+  };
+  const headerSlice = core.extractFirstPageHeaderText([affPage1, affPage8]);
+  assert(headerSlice.includes('Shanghai Jiao Tong University'));
+  assert(headerSlice.includes('National University of Defense Technology'));
+  assert(headerSlice.includes('School of Sensing, SJTU'));
+  assert(headerSlice.includes('ETH Zurich'));
+  assert(!headerSlice.includes('Authorized licensed use limited to'));
+  assert(!headerSlice.includes('BEIJING INSTITUTE OF TECHNOLOGY'));
+  assert(!headerSlice.includes('Main body discussion'));
+  assert(!headerSlice.includes('Unrelated Reference University'));
+
+  // parseAiAffiliations
+  assert.deepEqual(core.parseAiAffiliations('```json\n["Shanghai Jiao Tong University", "ETH Zurich"]\n```'), ['Shanghai Jiao Tong University', 'ETH Zurich']);
+  assert.deepEqual(core.parseAiAffiliations('- Massachusetts Institute of Technology\n- Stanford University'), ['Massachusetts Institute of Technology', 'Stanford University']);
+  assert.deepEqual(core.parseAiAffiliations('["NONE", "无"]'), []);
+
+  // buildNote emits 工作单位 right below 作者
+  const built = core.buildNote({
+    title: 'Sample',
+    authors: ['Alice', 'Bob'],
+    affiliations: ['MIT', 'CMU'],
+    published: '2026',
+    url: 'https://example.org/sample',
+    abstract: 'Abs.'
+  }, null, '论文笔记/2026-Sample', '2026-12-03');
+  const authorsIdx = built.indexOf('作者: ["Alice","Bob"]');
+  const affIdx = built.indexOf('工作单位: ["MIT","CMU"]');
+  assert(authorsIdx >= 0 && affIdx > authorsIdx);
+  assert(affIdx < built.indexOf('年份: 2026'));
+
+  // updateNoteAffiliations upgrades Crossref -> OpenAlex and protects manual edits; enrichImportedNote runs AI fallback only when enabled & structured is empty
+  const upgradeFm = { '工作单位': ['Dept of Mech, Carnegie Mellon University'] };
+  const upgradeNote = { path: '论文笔记/Upgrade.md', basename: 'Upgrade', parent: { path: '论文笔记' } };
+  plugin.app.fileManager = { processFrontMatter: async (n, fn) => fn(n === upgradeNote ? upgradeFm : fm) };
+  assert.equal(await plugin.updateNoteAffiliations(upgradeNote, ['Carnegie Mellon University'], { replaceValues: ['Dept of Mech, Carnegie Mellon University'] }), true);
+  assert.deepEqual(upgradeFm['工作单位'], ['Carnegie Mellon University']);
+  upgradeFm['工作单位'] = ['My Custom Lab'];
+  assert.equal(await plugin.updateNoteAffiliations(upgradeNote, ['Carnegie Mellon University'], { replaceValues: ['Dept of Mech, Carnegie Mellon University'] }), false);
+  assert.deepEqual(upgradeFm['工作单位'], ['My Custom Lab']);
+
+  // AI fallback test when disabled vs enabled
+  const prevTrans = plugin.settings.translationEnabled;
+  const prevOver = plugin.settings.overviewEnabled;
+  const emptyFm = { '工作单位': [] };
+  const emptyNote = { path: '论文笔记/Empty.md', basename: 'Empty', parent: { path: '论文笔记' } };
+  plugin.app.fileManager = { processFrontMatter: async (_, fn) => fn(emptyFm) };
+  plugin.settings.translationEnabled = false;
+  plugin.settings.overviewEnabled = false;
+  assert.deepEqual(await plugin.backfillAffiliationsFromPdfAi(emptyNote, { title: 'Test' }, fakePdfBytes), []);
+  assert.deepEqual(emptyFm['工作单位'], []);
+
+  plugin.settings.translationEnabled = true;
+  const aiExtracted = await plugin.backfillAffiliationsFromPdfAi(emptyNote, { title: 'Test' }, fakePdfBytes);
+  assert.deepEqual(aiExtracted, ['National University of Defense Technology', 'Nanjing University of Aeronautics and Astronautics']);
+  assert.deepEqual(emptyFm['工作单位'], ['National University of Defense Technology', 'Nanjing University of Aeronautics and Astronautics']);
+
+  // 6. Batch affiliation scanning, per-note multi-stage resolution, and modal workflow
+  const prevDomParser = global.DOMParser;
+  global.DOMParser = class {
+    parseFromString(str) {
+      return { body: { textContent: str }, querySelectorAll: () => [] };
+    }
+  };
+  try {
+    const noteExisting = { path: '论文笔记/Done/Done.md', basename: 'Done', parent: { path: '论文笔记/Done' } };
+    const noteOpenAlex = { path: '论文笔记/OpenAlex/OpenAlex.md', basename: 'OpenAlex', parent: { path: '论文笔记/OpenAlex' } };
+    const noteCrossref = { path: '论文笔记/Crossref/Crossref.md', basename: 'Crossref', parent: { path: '论文笔记/Crossref' } };
+    const notePdfAi = { path: '论文笔记/PdfAi/PdfAi.md', basename: 'PdfAi', parent: { path: '论文笔记/PdfAi' } };
+    const noteOther = { path: '知识笔记/General.md', basename: 'General', parent: { path: '知识笔记' } };
+
+    const batchFms = new Map([
+      [noteExisting, { '类型': '论文笔记', '标题': 'Existing Paper', '工作单位': ['ETH Zurich'] }],
+      [noteOpenAlex, { '类型': '论文笔记', '标题': 'OpenAlex Paper', DOI: '10.1109/open.1', '工作单位': [] }],
+      [noteCrossref, { '类型': '论文笔记', '标题': 'Crossref Paper', DOI: '10.1109/cross.2', '工作单位': [] }],
+      [notePdfAi, { '类型': '论文笔记', '标题': 'PDF AI Paper', '工作单位': [] }],
+      [noteOther, { '类型': '知识笔记', '标题': 'Not A Paper' }]
+    ]);
+    const pdfAiFile = { path: '论文笔记/PdfAi/paper.pdf', extension: 'pdf', bytes: fakePdfBytes };
+    files.set(pdfAiFile.path, pdfAiFile);
+
+    plugin.app.vault.getMarkdownFiles = () => [noteExisting, noteOpenAlex, noteCrossref, notePdfAi, noteOther];
+    plugin.app.metadataCache.getFileCache = f => ({ frontmatter: batchFms.get(f) });
+    plugin.app.fileManager.processFrontMatter = async (n, fn) => fn(batchFms.get(n));
+
+    const scan = plugin.findNotesMissingAffiliations();
+    assert.equal(scan.total, 4);
+    assert.deepEqual(scan.missing, [noteOpenAlex, noteCrossref, notePdfAi]);
+
+    // When allowAi is false, PDF+AI note stays empty while structured OpenAlex/Crossref notes succeed
+    const resNoAi = await plugin.backfillSingleNoteAffiliations(notePdfAi, { allowAi: false });
+    assert.equal(resNoAi.status, 'empty');
+    assert.deepEqual(batchFms.get(notePdfAi)['工作单位'], []);
+
+    // Skipping existing filled note protects manual edits
+    const resExisting = await plugin.backfillSingleNoteAffiliations(noteExisting, { allowAi: true });
+    assert.equal(resExisting.status, 'skipped');
+    assert.deepEqual(batchFms.get(noteExisting)['工作单位'], ['ETH Zurich']);
+
+    // Full interactive batch modal run
+    plugin.openBatchAffiliationsModal();
+    const startBatchBtn = findAll(openedAttachModal.contentEl, n => n.tagName === 'BUTTON' && n.textContent === '开始批量补全')[0];
+    assert(startBatchBtn);
+    await startBatchBtn.onclick();
+    await plugin.lastBatch;
+
+    assert.deepEqual(batchFms.get(noteOpenAlex)['工作单位'], ['Stanford University']);
+    assert.deepEqual(batchFms.get(noteCrossref)['工作单位'], ['Cornell University']);
+    assert.deepEqual(batchFms.get(notePdfAi)['工作单位'], ['National University of Defense Technology', 'Nanjing University of Aeronautics and Astronautics']);
+    assert.deepEqual(batchFms.get(noteExisting)['工作单位'], ['ETH Zurich']);
+    assert.equal(plugin.batchingAffiliations, false);
+    const logItems = findAll(openedAttachModal.contentEl, n => n.classList.has('pb-batch-log-item'));
+    assert.equal(logItems.length, 3);
+    assert.equal(startBatchBtn.textContent, '完成');
+  } finally {
+    global.DOMParser = prevDomParser;
+  }
+
+  plugin.settings.translationEnabled = prevTrans;
+  plugin.settings.overviewEnabled = prevOver;
 
   console.log('PASS: OpenAlex fallback, PDF abstract extraction, figure caption scoring, attachLocal backfill, figure saving, AI overview, and detached-buffer safety.');
 })().catch(err => { console.error(err); process.exitCode = 1; });

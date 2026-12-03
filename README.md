@@ -18,7 +18,7 @@ For manual installation, download the [plugin ZIP](https://github.com/BIT-Penry/
 2. Paste a paper link or DOI, such as `10.1109/LRA.2025.3546069`. Choose **Quick Read** to record the research question, contributions, assumptions, evidence, limitations, key equations, and related notes. Choose **Deep Read** for a closer look at the method, training, deployment, and reproduction.
 3. Open the new note. The translated abstract (if enabled), original abstract, and main figure appear above the reading outline. Add your own tags as you read.
 
-Each paper gets a folder named by year and title. When available, the PDF is saved as `paper.pdf` and the main figure in `images/`. Importing a recognized DOI or arXiv ID again opens the existing note. Changing the reading depth property preserves what you have written.
+Each paper gets a folder named by year and title. Author affiliations (`工作单位`) are populated automatically from OpenAlex, Crossref, or arXiv HTML—and optionally from page-1 header/footnotes and Acknowledgments of the local PDF when an AI provider is enabled (existing values are never overwritten). You can also run **为已有论文笔记批量补全工作单位** from the command palette or Settings to backfill older notes in bulk. When available, the PDF is saved as `paper.pdf` and the main figure in `images/`. Importing a recognized DOI or arXiv ID again opens the existing note. Changing the reading depth property preserves what you have written.
 
 ## Use your own Markdown template
 

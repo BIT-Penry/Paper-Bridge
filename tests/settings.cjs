@@ -233,6 +233,7 @@ const PaperBridge=require('../main');Module._load=oldLoad;
     };
     const pStatus=makeProp('阅读状态');
     const pDepth=makeProp('阅读深度');
+    const pAff=makeProp('工作单位');
     const pPdf=makeProp('PDF状态');
     const pDoi=makeProp('DOI');
     const rootEl=makeDomNode('div');rootEl.appendChild(container);
@@ -243,7 +244,7 @@ const PaperBridge=require('../main');Module._load=oldLoad;
     propPlugin.settings={compactProperties:true};
     propPlugin.app={
       workspace:{iterateAllLeaves:fn=>fn(leaf)},
-      metadataCache:{getFileCache:f=>({frontmatter:f===paperFile?{'类型':'论文笔记','阅读状态':'待读','阅读深度':'精读','PDF状态':'已下载','DOI':''}:{'类型':'知识笔记'}})}
+      metadataCache:{getFileCache:f=>({frontmatter:f===paperFile?{'类型':'论文笔记','阅读状态':'待读','阅读深度':'精读','工作单位':['Tsinghua University'],'PDF状态':'已下载','DOI':''}:{'类型':'知识笔记'}})}
     };
     propPlugin.refreshPaperProperties();
     assert(container.classList.contains('pb-paper-properties'));
@@ -253,6 +254,8 @@ const PaperBridge=require('../main');Module._load=oldLoad;
     assert.equal(pStatus.iconEl.icon,'bookmark-check');
     assert.equal(pDepth.prop.getAttribute('data-pb-tone'),'violet');
     assert.equal(pDepth.iconEl.icon,'layers');
+    assert.equal(pAff.prop.getAttribute('data-pb-icon-tone'),'ochre');
+    assert.equal(pAff.iconEl.icon,'building-2');
     assert.equal(pPdf.prop.getAttribute('data-pb-tone'),'green');
     assert.equal(pPdf.iconEl.icon,'file-check-2');
     assert.equal(pDoi.prop.getAttribute('data-pb-tone'),undefined);

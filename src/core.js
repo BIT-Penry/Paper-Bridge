@@ -1,5 +1,31 @@
 'use strict';
 const compact = value => String(value || '').replace(/\s+/g, ' ').trim();
+const matchText = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const AFFILIATION_PLACEHOLDER_RE = /^(?:none|n\/a|na|unknown|not specified|null|无|未知|暂无|未注明)$/i;
+function normalizeAffiliations(list) {
+  const rawList = Array.isArray(list) ? list : (typeof list === 'string' ? [list] : []);
+  const seen = new Set();
+  const result = [];
+  for (const raw of rawList) {
+    if (typeof raw !== 'string') continue;
+    let item = raw
+      .replace(/\S+@\S+/g, ' ')
+      .replace(/https?:\/\/\S+/gi, ' ');
+    item = compact(item)
+      .replace(/^(?:[*†‡§¶]+\s*|\d+[.):]\s+|\d+\s+(?=[A-Za-z\u4e00-\u9fff]))/, '')
+      .replace(/[,;.:]+$/, '');
+    item = compact(item);
+    if (!item || item.length < 2 || item.length > 160) continue;
+    if (/^[\d\s\p{P}\p{S}]+$/u.test(item)) continue;
+    if (AFFILIATION_PLACEHOLDER_RE.test(item)) continue;
+    const key = matchText(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+    if (result.length >= 12) break;
+  }
+  return result;
+}
 function paperFolder(value) {
   const folder=String(value||'').trim().replace(/\/+$/,'');
   if(!folder||/^[\/\\]|[\\:\x00-\x1f]/.test(folder)||folder.split('/').some(part=>!part||part==='.'||part==='..'||part.startsWith('.')))throw new Error('请填写仓库内的相对目录。');
@@ -64,7 +90,7 @@ function parseArxivHtml(html, id, parseDocument) {
   const get = name => metaValues(doc, name)[0] || '';
   const title = compact(get('citation_title'));
   if (!title) throw new Error('arXiv 页面没有返回论文信息，可能正在限流，请稍后重试。');
-  const meta = { title, authors: metaValues(doc, 'citation_author').map(compact), published: get('citation_date').replace(/\//g, '-'),
+  const meta = { title, authors: metaValues(doc, 'citation_author').map(compact), affiliations: [], published: get('citation_date').replace(/\//g, '-'),
     abstract: compact(doc.querySelector('blockquote.abstract')?.textContent?.replace(/^\s*Abstract:\s*/i, '') || get('description')),
     doi: get('citation_doi'), arxiv: id, venue: 'arXiv', url: 'https://arxiv.org/abs/' + id,
     candidates: [{ url: 'https://arxiv.org/pdf/' + id, version: 'arXiv 预印本' }] };
@@ -92,7 +118,12 @@ function fromArxivEntry(entry, id) {
   const get = name => compact(entry.getElementsByTagName(name)[0]?.textContent);
   const title = get('title');
   if (!title || /^Error$/i.test(title)) throw new Error('未找到该 arXiv 论文。');
+  const rawAffiliations = typeof entry.getElementsByTagNameNS === 'function'
+    ? Array.from(entry.getElementsByTagNameNS('http://arxiv.org/schemas/atom', 'affiliation')).map(a => compact(a?.textContent))
+    : [];
+  const affiliations = normalizeAffiliations(rawAffiliations);
   return { title, authors: Array.from(entry.getElementsByTagName('author')).map(a => compact(a.getElementsByTagName('name')[0]?.textContent)),
+    affiliations, _affiliationsSource: affiliations.length ? 'arxiv-atom' : '',
     published: get('published').slice(0, 10), abstract: get('summary'), doi: compact(entry.getElementsByTagNameNS('http://arxiv.org/schemas/atom', 'doi')[0]?.textContent),
     arxiv: id, venue: 'arXiv', url: 'https://arxiv.org/abs/' + id,
     candidates: [{ url: 'https://arxiv.org/pdf/' + id, version: 'arXiv 预印本' }] };
@@ -105,7 +136,11 @@ function fromCrossref(work, parseDocument) {
   const url = work.URL || 'https://doi.org/' + work.DOI;
   const ieee = /ieeexplore\.ieee\.org\/(?:document|abstract\/document)\/(\d+)/.exec((work.resource?.primary?.URL || '') + ' ' + url);
   if (ieee) candidates.push({ url: 'https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=' + ieee[1], version: '出版社正式版' });
+  const affiliations = normalizeAffiliations(
+    (work.author || []).flatMap(a => (Array.isArray(a?.affiliation) ? a.affiliation : []).map(x => htmlText(x?.name || '', parseDocument)))
+  );
   return { title: htmlText(work.title[0], parseDocument), authors: (work.author || []).map(a => compact([a.given, a.family].filter(Boolean).join(' ') || a.name)),
+    affiliations, _affiliationsSource: affiliations.length ? 'crossref' : '',
     published, doi: work.DOI, venue: work['container-title']?.[0] || '', abstract: htmlText(work.abstract || '', parseDocument), url, candidates };
 }
 function reconstructOpenAlexAbstract(invertedIndex) {
@@ -121,10 +156,9 @@ function reconstructOpenAlexAbstract(invertedIndex) {
   return compact(words.filter(Boolean).join(' '));
 }
 async function enrichFromOpenAlex(meta, request) {
-  if (!meta?.doi || meta._openAlexEnriched) return;
+  const doi = canonicalDoi(meta?.doi) || (meta?.arxiv ? '10.48550/arxiv.' + canonicalArxiv(meta.arxiv) : '');
+  if (!doi || meta._openAlexEnriched) return;
   try {
-    const doi = canonicalDoi(meta.doi);
-    if (!doi) return;
     const response = await request('https://api.openalex.org/works/' + encodeURIComponent('https://doi.org/' + doi), 15000);
     const work = response?.json;
     if (!work || typeof work !== 'object') return;
@@ -135,6 +169,23 @@ async function enrichFromOpenAlex(meta, request) {
         meta.abstractSource = work.id || ('https://doi.org/' + doi);
       }
     }
+    const authorships = Array.isArray(work.authorships) ? work.authorships : [];
+    const insts = normalizeAffiliations(
+      authorships.flatMap(a => (Array.isArray(a?.institutions) ? a.institutions : []).map(i => i?.display_name))
+    );
+    if (insts.length) {
+      meta.affiliations = insts;
+      meta._affiliationsSource = 'openalex-institutions';
+    } else if (!normalizeAffiliations(meta.affiliations).length) {
+      const raws = normalizeAffiliations(
+        authorships.flatMap(a => Array.isArray(a?.raw_affiliation_strings) ? a.raw_affiliation_strings : [])
+      );
+      if (raws.length) {
+        meta.affiliations = raws;
+        meta._affiliationsSource = 'openalex-raw';
+      }
+    }
+    if (!Array.isArray(meta.candidates)) meta.candidates = [];
     const pdfUrls = [];
     if (work.best_oa_location?.pdf_url) pdfUrls.push(work.best_oa_location.pdf_url);
     if (work.open_access?.oa_url && (!work.best_oa_location || /\.pdf(?:$|\?)/i.test(work.open_access.oa_url))) {
@@ -177,7 +228,6 @@ async function fetchMetadata(source, request, parseDocument, fallbackDoi = '') {
   if (!meta.abstract) await enrichFromOpenAlex(meta, request);
   return meta;
 }
-const matchText = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function matchArxivEntry(xml, meta, parseDocument) {
   const doc = parseDocument(xml, 'application/xml');
   for (const entry of Array.from(doc.getElementsByTagName('entry'))) {
@@ -805,12 +855,29 @@ function parseTexFigureCandidates(files, pageUrl, paperTitle = '') {
   return candidates.sort((a, b) => b.score - a.score);
 }
 
+function parseArxivHtmlAffiliations(html, parseDocument) {
+  if (!html || typeof parseDocument !== 'function') return [];
+  const doc = parseDocument(String(html), 'text/html');
+  if (typeof doc?.querySelectorAll !== 'function') return [];
+  const nodes = Array.from(doc.querySelectorAll('.ltx_authors .ltx_role_affiliation, .ltx_affiliation, .ltx_contact.ltx_role_affiliation') || []);
+  const lines = nodes.flatMap(el => String(el?.textContent || '').split(/\r?\n/));
+  return normalizeAffiliations(lines);
+}
+
 async function fetchFigures(meta, request, parseDocument) {
   await enrichFromArxiv(meta,request,parseDocument);
   const sources=meta.arxiv?(meta.htmlAvailable!==false?[meta.htmlUrl||('https://arxiv.org/html/'+meta.arxiv)]:[]):[meta.url];
   for(const source of sources){
     if(!source)continue;
-    try{const response=await request(source);const candidates=parseFigureCandidates(response.text,source,parseDocument,meta.title);if(candidates.length)return candidates;}catch{}
+    try{
+      const response=await request(source);
+      if(!normalizeAffiliations(meta.affiliations).length){
+        const htmlAffs=parseArxivHtmlAffiliations(response.text,parseDocument);
+        if(htmlAffs.length){meta.affiliations=htmlAffs;meta._affiliationsSource='arxiv-html';}
+      }
+      const candidates=parseFigureCandidates(response.text,source,parseDocument,meta.title);
+      if(candidates.length)return candidates;
+    }catch{}
   }
   if (meta.arxiv) {
     try {
@@ -1029,6 +1096,84 @@ function findPdfFigureCaptions(pages, paperTitle = '') {
   return candidates.sort((a, b) => b.score - a.score || a.page - b.page);
 }
 
+const PDF_WATERMARK_RE = /(?:Authorized licensed use limited to:|Downloaded on\b.*?\bfrom IEEE Xplore|Personal use is permitted,\s*but republication|All rights reserved,\s*including rights for text and data mining|See https?:\/\/www\.ieee\.org\/publications\/rights)/i;
+
+function stripPdfWatermarks(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .filter(line => !PDF_WATERMARK_RE.test(line))
+    .join('\n');
+}
+
+function extractFirstPageHeaderText(pages, maxChars = 4200) {
+  const list = Array.isArray(pages) ? pages : [];
+  const page = list[0] || null;
+  if (!page) return '';
+  const { height, ordered } = orderPdfPageLines(page);
+  if (!ordered.length) return '';
+  const stopIdx = ordered.findIndex(l => /^(?:Abstract\b|I\.\s*INTRODUCTION\b|1\.?\s+Introduction\b)/i.test(l.text));
+  const headerLines = (stopIdx > 0
+    ? ordered.slice(0, stopIdx)
+    : ordered.filter(l => l.y >= height * 0.52).slice(0, 35)
+  ).filter(l => !PDF_WATERMARK_RE.test(l.text));
+  const headerSet = new Set(headerLines);
+  // IEEE/conference page-1 author footnotes can occupy up to the bottom ~44% of the left column.
+  const footnoteLines = ordered.filter(l => l.y <= height * 0.44 && !headerSet.has(l) && !PDF_WATERMARK_RE.test(l.text));
+  const formatChunk = lines => stripPdfWatermarks(
+    lines.map(l => l.text).join('\n').replace(/([A-Za-z])-\n([a-z])/g, '$1$2')
+  );
+  const parts = [];
+  const headText = formatChunk(headerLines).trim();
+  if (headText) parts.push(headText);
+  if (footnoteLines.length) {
+    const footText = formatChunk(footnoteLines).trim();
+    if (footText) parts.push(footText);
+  }
+  if (list.length > 1) {
+    const tailChunks = [];
+    for (const p of list.slice(1, 14)) {
+      const { ordered: pLines } = orderPdfPageLines(p);
+      if (pLines.length) tailChunks.push(formatChunk(pLines));
+    }
+    const tailText = tailChunks.join('\n\n');
+    const ackMatch = /(?:^|\n)\s*(?:[IVX\d.]+\s+)?(?:ACKNOWLEDGMENTS?|Acknowledgments?|ACKNOWLEDGEMENTS?|Acknowledgements?|致谢)\b[^\n]*/.exec(tailText);
+    if (ackMatch) {
+      let ackBody = tailText.slice(ackMatch.index);
+      const endMatch = /(?:^|\n)\s*(?:REFERENCES|References|BIBLIOGRAPHY|Bibliography|BIOGRAPH(?:Y|IES)|Biograph(?:y|ies)|APPENDIX|Appendix)\b/.exec(ackBody.slice(ackMatch[0].length));
+      if (endMatch) ackBody = ackBody.slice(0, ackMatch[0].length + endMatch.index);
+      ackBody = ackBody.trim().slice(0, 1000).trim();
+      if (ackBody.length >= 20) parts.push(ackBody);
+    }
+  }
+  const combined = parts.join('\n---\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, maxChars).trim();
+  return combined.length >= 15 ? combined : '';
+}
+
+function parseAiAffiliations(reply) {
+  const cleaned = String(reply || '')
+    .trim()
+    .replace(/^```(?:json)?\s*\r?\n?/i, '')
+    .replace(/\r?\n?```\s*$/i, '')
+    .trim();
+  if (!cleaned) return [];
+  const tryJson = text => {
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return normalizeAffiliations(parsed.map(x => typeof x === 'string' ? x : (x?.name || x?.institution || '')));
+    } catch {}
+    return null;
+  };
+  const direct = tryJson(cleaned);
+  if (direct) return direct;
+  const arrayMatch = /\[[\s\S]*\]/.exec(cleaned);
+  if (arrayMatch) {
+    const nested = tryJson(arrayMatch[0]);
+    if (nested) return nested;
+  }
+  const lines = cleaned.split(/\r?\n/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim());
+  return normalizeAffiliations(lines);
+}
+
 function extractPaperTextForOverview(pages, maxChars = 14000) {
   const chunks = [];
   for (const page of Array.isArray(pages) ? pages : []) {
@@ -1152,7 +1297,7 @@ function templateMarkdown(text) {
 function buildNote(meta, pdf, folder, imported, templateBody) {
   const q = value => JSON.stringify(value == null ? '' : value);
   const localPdf = pdf ? folder + '/paper.pdf' : '';
-  const fm = { '类型': '论文笔记', '阅读状态': '待读', '阅读深度': templateBody?'自定义':meta.readingDepth==='精读'?'精读':'粗读', '标题': meta.title, '作者': meta.authors, '年份': Number(meta.published?.slice(0, 4)) || '',
+  const fm = { '类型': '论文笔记', '阅读状态': '待读', '阅读深度': templateBody?'自定义':meta.readingDepth==='精读'?'精读':'粗读', '标题': meta.title, '作者': meta.authors, '工作单位': normalizeAffiliations(meta.affiliations), '年份': Number(meta.published?.slice(0, 4)) || '',
     '发表日期': meta.published || '', 'DOI': meta.doi ? 'https://doi.org/' + canonicalDoi(meta.doi) : '', 'arXiv': meta.arxiv || '', '期刊或会议': meta.venue || '',
     '原文链接': meta.url, '摘要来源': meta.abstract ? (meta.abstractSource || meta.url) : '', '导入日期': imported, 'PDF状态': pdf ? '已下载' : '待补充', 'PDF版本': pdf?.version || '',
     'PDF来源': pdf?.url || '', '本地PDF': localPdf ? '[[' + localPdf + ']]' : '', tags: [], cover: '' };
@@ -1161,4 +1306,4 @@ function buildNote(meta, pdf, folder, imported, templateBody) {
     (localPdf ? '[打开本地 PDF](<' + encodeURI('paper.pdf') + '>)\n\n' : '> PDF 暂未下载，可使用“论文导入：为当前论文补入本地 PDF”。\n\n') +
     '## 中文摘要\n\n中文翻译待补充。\n\n## 原文摘要\n\n' + (meta.abstract || '来源未提供摘要，待补充。') + (meta.abstract?'\n\n摘要来源：['+(meta.abstractSource||meta.url)+']('+(meta.abstractSource||meta.url)+')':'')+'\n\n'+(templateBody??paperBody(meta.readingDepth));
 }
-module.exports = { paperFolder, translationEndpoint, parseInput, canonicalArxiv, canonicalDoi, samePaper, safeName, parseArxivHtml, parseArxivAtom, fromCrossref, reconstructOpenAlexAbstract, enrichFromOpenAlex, fetchMetadata, matchArxivEntry, enrichFromArxiv, openPdfCandidates, figureScore, parseFigureCandidates, automaticFigure, gunzipBytes, parseTar, cleanTexCaption, parseTexFigureCandidates, fetchFigures, imageExtension, orderPdfPageLines, extractAbstractFromPdfLines, findPdfFigureCaptions, extractPaperTextForOverview, insertAiOverview, fillMissingAbstract, insertMainFigure, isPdf, paperBody, originalAbstract, moveAbstractsToTop, insertTranslation, templateMarkdown, buildNote };
+module.exports = { paperFolder, translationEndpoint, parseInput, canonicalArxiv, canonicalDoi, samePaper, safeName, normalizeAffiliations, parseArxivHtml, parseArxivAtom, fromCrossref, reconstructOpenAlexAbstract, enrichFromOpenAlex, parseArxivHtmlAffiliations, fetchMetadata, matchArxivEntry, enrichFromArxiv, openPdfCandidates, figureScore, parseFigureCandidates, automaticFigure, gunzipBytes, parseTar, cleanTexCaption, parseTexFigureCandidates, fetchFigures, imageExtension, orderPdfPageLines, extractAbstractFromPdfLines, extractFirstPageHeaderText, parseAiAffiliations, findPdfFigureCaptions, extractPaperTextForOverview, insertAiOverview, fillMissingAbstract, insertMainFigure, isPdf, paperBody, originalAbstract, moveAbstractsToTop, insertTranslation, templateMarkdown, buildNote };
