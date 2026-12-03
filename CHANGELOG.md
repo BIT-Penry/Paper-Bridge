@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- 新增 OpenAlex 摘要与开放全文地址回退：当 Crossref 未返回摘要（如部分 IEEE 论文）时，自动通过 OpenAlex 补全结构化摘要并尝试获取 OA PDF 链接。
+- 改进本地 PDF 导入与补全体验：导入弹窗支持拖拽或点击 `.pb-file-dropzone` 选取本地 PDF（拖入弹窗任意区域自动展开详情区），主题适配按钮外观；补入本地 PDF 后自动从 PDF 正文提取缺失摘要并触发中文翻译补全。
+- 新增本地 PDF 主图交互式裁图流程（`PdfFigureCropModal` 与命令 `从本地 PDF 选取／截取方法主图`）：利用内置 PDF.js 自动识别图注与候选页，支持翻页、拖拽/缩放选框并渲染为白底 PNG；修复 PDF.js Worker 传输导致的 `Cannot perform Construct on a detached ArrayBuffer` 报错。
+- 新增可选「AI 论文概述」（默认关闭，可在设置开启 `自动生成 AI 全文概述`，或通过命令 `为当前论文生成 AI 全文概述` 手动触发）：仅读取本地 PDF 正文生成结构化概述，自动插入在方法主图下方、阅读提纲上方。
+
 ## 0.1.2
 
 - 新增 arXiv LaTeX 源码回退提图：当论文没有 arXiv HTML 版本（如 `2611.37735`）时，自动拉取官方 `/src/` 源码包解析单图与图注，并使用 Obsidian 内置 PDF.js 将矢量 PDF 架构图渲染为白底 PNG；同时改进了下划线命名（如 `02_rl_framework.pdf`）的主图评分。

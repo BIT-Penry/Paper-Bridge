@@ -108,6 +108,52 @@ function fromCrossref(work, parseDocument) {
   return { title: htmlText(work.title[0], parseDocument), authors: (work.author || []).map(a => compact([a.given, a.family].filter(Boolean).join(' ') || a.name)),
     published, doi: work.DOI, venue: work['container-title']?.[0] || '', abstract: htmlText(work.abstract || '', parseDocument), url, candidates };
 }
+function reconstructOpenAlexAbstract(invertedIndex) {
+  if (!invertedIndex || typeof invertedIndex !== 'object') return '';
+  const words = [];
+  for (const [token, positions] of Object.entries(invertedIndex)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      const idx = Number(pos);
+      if (Number.isInteger(idx) && idx >= 0 && idx <= 5000) words[idx] = token;
+    }
+  }
+  return compact(words.filter(Boolean).join(' '));
+}
+async function enrichFromOpenAlex(meta, request) {
+  if (!meta?.doi || meta._openAlexEnriched) return;
+  try {
+    const doi = canonicalDoi(meta.doi);
+    if (!doi) return;
+    const response = await request('https://api.openalex.org/works/' + encodeURIComponent('https://doi.org/' + doi), 15000);
+    const work = response?.json;
+    if (!work || typeof work !== 'object') return;
+    if (!meta.abstract && work.abstract_inverted_index) {
+      const recovered = reconstructOpenAlexAbstract(work.abstract_inverted_index);
+      if (recovered) {
+        meta.abstract = recovered;
+        meta.abstractSource = work.id || ('https://doi.org/' + doi);
+      }
+    }
+    const pdfUrls = [];
+    if (work.best_oa_location?.pdf_url) pdfUrls.push(work.best_oa_location.pdf_url);
+    if (work.open_access?.oa_url && (!work.best_oa_location || /\.pdf(?:$|\?)/i.test(work.open_access.oa_url))) {
+      pdfUrls.push(work.open_access.oa_url);
+    }
+    for (const loc of Array.isArray(work.locations) ? work.locations : []) {
+      if (loc?.pdf_url) pdfUrls.push(loc.pdf_url);
+    }
+    for (const rawUrl of pdfUrls) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (['https:', 'http:'].includes(parsed.protocol)) {
+          meta.candidates.push({ url: parsed.href, version: '公开全文（OpenAlex）' });
+        }
+      } catch {}
+    }
+  } catch { /* OpenAlex 暂不可用时，继续沿用已有元数据。 */ }
+  finally { meta._openAlexEnriched = true; }
+}
 async function fetchMetadata(source, request, parseDocument, fallbackDoi = '') {
   if (source.kind === 'arxiv') {
     try { return parseArxivHtml((await request(source.url)).text, source.id, parseDocument); }
@@ -128,6 +174,7 @@ async function fetchMetadata(source, request, parseDocument, fallbackDoi = '') {
   const meta = fromCrossref(data.message, parseDocument);
   meta.url = source.url;
   if (source.kind === 'ieee') meta.candidates.unshift({url:'https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=' + source.id,version:'出版社正式版'});
+  if (!meta.abstract) await enrichFromOpenAlex(meta, request);
   return meta;
 }
 const matchText = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -160,7 +207,10 @@ async function enrichFromArxiv(meta, request, parseDocument) {
   finally { meta._arxivEnriched = true; }
 }
 async function openPdfCandidates(meta, request, parseDocument) {
-  await enrichFromArxiv(meta, request, parseDocument);
+  await Promise.all([
+    enrichFromArxiv(meta, request, parseDocument),
+    enrichFromOpenAlex(meta, request)
+  ]);
   const candidates = [...meta.candidates];
   if (meta.doi && !meta.arxiv) {
     try {
@@ -784,19 +834,281 @@ function imageExtension(data) {
   if(starts([82,73,70,70])&&String.fromCharCode(...b.slice(8,12))==='WEBP')return 'webp';
   return null;
 }
+function orderPdfPageLines(page) {
+  const width = Number(page?.width) || 612;
+  const height = Number(page?.height) || 792;
+  const rawItems = (Array.isArray(page?.items) ? page.items : [])
+    .map(item => ({
+      str: String(item?.str || ''),
+      x: Number(item?.x) || 0,
+      y: Number(item?.y) || 0,
+      w: Math.max(0, Number(item?.w) || 0),
+      h: Math.max(6, Number(item?.h) || 10)
+    }))
+    .filter(item => item.str.trim().length > 0);
+  if (!rawItems.length) return { width, height, full: [], left: [], right: [], ordered: [] };
+
+  // Reconstruct reading lines separately for wide/same-column items without mixing two columns on the same baseline.
+  const clusterBand = items => {
+    const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines = [];
+    for (const item of sorted) {
+      const tol = Math.max(3, item.h * 0.45);
+      let line = lines.find(l => Math.abs(l.y - item.y) <= tol && (
+        l.col === 'full' || Math.abs((l.x1) - item.x) < width * 0.18 || (item.x >= l.x0 && item.x <= l.x1 + width * 0.18)
+      ));
+      if (!line) {
+        line = { items: [], y: item.y, h: item.h, x0: item.x, x1: item.x + item.w, col: '' };
+        lines.push(line);
+      }
+      line.items.push(item);
+      line.x0 = Math.min(line.x0, item.x);
+      line.x1 = Math.max(line.x1, item.x + item.w);
+      line.h = Math.max(line.h, item.h);
+    }
+    return lines.map(line => {
+      line.items.sort((a, b) => a.x - b.x);
+      let text = '';
+      let prevEnd = null;
+      for (const it of line.items) {
+        if (prevEnd !== null && it.x - prevEnd > Math.max(1.5, it.h * 0.22) && !text.endsWith(' ') && !it.str.startsWith(' ')) {
+          text += ' ';
+        }
+        text += it.str;
+        prevEnd = it.x + it.w;
+      }
+      const cleaned = compact(text);
+      const col = line.x0 < width * 0.42 && line.x1 > width * 0.58 ? 'full' : line.x0 < width * 0.48 ? 'left' : 'right';
+      return { text: cleaned, x0: line.x0, x1: line.x1, y: line.y, h: line.h, col };
+    }).filter(l => l.text);
+  };
+
+  // Pre-split left vs right column items when far apart horizontally at the same y, keeping wide spans intact.
+  const preSorted = [...rawItems].sort((a, b) => b.y - a.y || a.x - b.x);
+  const rows = [];
+  for (const it of preSorted) {
+    const tol = Math.max(3, it.h * 0.45);
+    const row = rows.find(r => Math.abs(r.y - it.y) <= tol);
+    if (row) row.items.push(it);
+    else rows.push({ y: it.y, items: [it] });
+  }
+  const allLines = [];
+  for (const row of rows) {
+    const items = [...row.items].sort((a, b) => a.x - b.x);
+    let current = [];
+    for (const it of items) {
+      const prev = current[current.length - 1];
+      if (prev && it.x - (prev.x + prev.w) > width * 0.06) {
+        allLines.push(...clusterBand(current));
+        current = [it];
+      } else {
+        current.push(it);
+      }
+    }
+    if (current.length) allLines.push(...clusterBand(current));
+  }
+
+  const full = allLines.filter(l => l.col === 'full').sort((a, b) => b.y - a.y);
+  const left = allLines.filter(l => l.col === 'left').sort((a, b) => b.y - a.y);
+  const right = allLines.filter(l => l.col === 'right').sort((a, b) => b.y - a.y);
+  if (right.length < 2) {
+    // Single-column page: short lines (headings, references, short paragraph ends) must stay in strict top-to-bottom order.
+    const single = [...allLines].sort((a, b) => b.y - a.y || a.x0 - b.x0);
+    return { width, height, full, left, right, ordered: single };
+  }
+  // Two-column page: emit left then right column within each vertical band separated by full-width lines.
+  const ordered = [];
+  let upperY = Infinity;
+  for (const div of full) {
+    ordered.push(...left.filter(l => l.y < upperY && l.y > div.y));
+    ordered.push(...right.filter(l => l.y < upperY && l.y > div.y));
+    ordered.push(div);
+    upperY = div.y;
+  }
+  ordered.push(...left.filter(l => l.y < upperY));
+  ordered.push(...right.filter(l => l.y < upperY));
+  return { width, height, full, left, right, ordered };
+}
+
+function extractAbstractFromPdfLines(pages) {
+  const chunks = [];
+  for (const page of Array.isArray(pages) ? pages.slice(0, 2) : []) {
+    const { ordered } = orderPdfPageLines(page);
+    if (ordered.length) chunks.push(ordered.map(l => l.text).join('\n'));
+  }
+  if (!chunks.length) return '';
+  let joined = chunks.join('\n').replace(/([A-Za-z])-\n([a-z])/g, '$1$2');
+  const startMatch = /(?:^|\n)\s*Abstract\s*(?:[—–:\-.]|\n)\s*/i.exec(joined);
+  if (!startMatch) return '';
+  let body = joined.slice(startMatch.index + startMatch[0].length);
+  const stopRe = /(?:^|\n)\s*(?:Index\s+Terms|Keywords?|Key\s+words|I\.\s*INTRODUCTION|1\.?\s+Introduction|Manuscript\s+received|Digital\s+Object\s+Identifier|©\s*\d{4})\b/im;
+  const stopMatch = stopRe.exec(body);
+  if (stopMatch) body = body.slice(0, stopMatch.index);
+  const cleaned = compact(body.replace(/-\s+/g, ''));
+  return cleaned.length >= 60 && cleaned.length <= 4500 ? cleaned : '';
+}
+
+function findPdfFigureCaptions(pages, paperTitle = '') {
+  const candidates = [];
+  const capStartRe = /^(?:Fig(?:ure)?\.?)\s*(\d+(?:\.\d+)*)\s*[:.\u2013\u2014-]?\s*(.*)$/i;
+  const stopLineRe = /^(?:Fig(?:ure)?\.?\s*[\d.]+|TABLE\s+[IVX\d]+|[IVX]+\.\s+[A-Z]|\d+\.\s+[A-Z]|Abstract\b|Index\s+Terms\b)/i;
+  const list = (Array.isArray(pages) ? pages : []).slice(0, 8);
+
+  for (let pIdx = 0; pIdx < list.length; pIdx++) {
+    const pageNum = list[pIdx]?.page || pIdx + 1;
+    const { width, height, full, left, right } = orderPdfPageLines(list[pIdx]);
+    const groups = [full, left, right];
+
+    for (const lines of groups) {
+      for (let i = 0; i < lines.length; i++) {
+        const start = lines[i];
+        const m = capStartRe.exec(start.text);
+        if (!m) continue;
+        // Avoid false positives when a normal body sentence happens to wrap right onto "Fig. 1 ..."
+        if (!m[2] && i + 1 >= lines.length) continue;
+
+        let capText = start.text;
+        let lastY = start.y;
+        let minX0 = start.x0;
+        let maxX1 = start.x1;
+        let j = i + 1;
+        while (j < lines.length && j - i <= 6) {
+          const next = lines[j];
+          const gap = lastY - next.y;
+          if (gap < -2 || gap > Math.max(16, start.h * 2.2)) break;
+          if (stopLineRe.test(next.text)) break;
+          if (Math.abs(next.x0 - start.x0) > width * 0.14) break;
+          capText += (capText.endsWith('-') ? '' : ' ') + next.text;
+          lastY = next.y;
+          minX0 = Math.min(minX0, next.x0);
+          maxX1 = Math.max(maxX1, next.x1);
+          j++;
+        }
+
+        const caption = compact(capText);
+        if (caption.length < 12) continue;
+
+        const isFull = minX0 < width * 0.42 && maxX1 > width * 0.56;
+        const xNorm = isFull ? 0.04 : start.col === 'left' ? 0.04 : 0.50;
+        const wNorm = isFull ? 0.92 : 0.46;
+        const yBottom = Math.max(0.18, Math.min(0.95, 1 - (start.y + start.h) / height - 0.008));
+
+        // Estimate figure top from nearest prose line above caption in same/full stream.
+        const pool = isFull ? [...full, ...left, ...right] : [...full, ...lines];
+        const aboveLines = pool
+          .filter(l => l.y > start.y + start.h * 1.4 && (isFull || (l.x1 > (xNorm * width) && l.x0 < ((xNorm + wNorm) * width))))
+          .sort((a, b) => a.y - b.y);
+        // Find the closest non-tiny line above that creates a figure-sized gap (>= 14% of page height)
+        let yTop = Math.max(0.04, yBottom - 0.36);
+        for (const l of aboveLines) {
+          const lineBottomNorm = 1 - l.y / height;
+          if (yBottom - lineBottomNorm >= 0.14 && l.text.length >= 20) {
+            yTop = Math.max(0.04, Math.min(yBottom - 0.14, lineBottomNorm + 0.01));
+            break;
+          }
+        }
+        const hNorm = Math.max(0.14, Math.min(0.75, yBottom - yTop));
+
+        candidates.push({
+          page: pageNum,
+          number: m[1] || '',
+          caption,
+          score: figureScore(caption, '', paperTitle),
+          defaultRect: {
+            x: Number(xNorm.toFixed(4)),
+            y: Number(yTop.toFixed(4)),
+            w: Number(wNorm.toFixed(4)),
+            h: Number(hNorm.toFixed(4))
+          }
+        });
+        i = j - 1;
+      }
+    }
+  }
+
+  return candidates.sort((a, b) => b.score - a.score || a.page - b.page);
+}
+
+function extractPaperTextForOverview(pages, maxChars = 14000) {
+  const chunks = [];
+  for (const page of Array.isArray(pages) ? pages : []) {
+    const { ordered } = orderPdfPageLines(page);
+    if (ordered.length) chunks.push(ordered.map(l => l.text).join('\n'));
+  }
+  if (!chunks.length) return '';
+  let text = chunks.join('\n\n').replace(/([A-Za-z])-\n([a-z])/g, '$1$2');
+  const refMatch = /(?:^|\n)\s*(?:REFERENCES|References|BIBLIOGRAPHY|Bibliography|ACKNOWLEDGMENTS?|Acknowledgments?)\s*(?:\n|$)/.exec(text);
+  if (refMatch) text = text.slice(0, refMatch.index);
+  text = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  if (text.length < 300) return '';
+  if (text.length <= maxChars) return text;
+  const headLen = Math.floor(maxChars * 0.64);
+  const tailLen = Math.max(0, Math.floor(maxChars * 0.34));
+  return text.slice(0, headLen).trimEnd() + '\n\n[... 中间部分已省略 ...]\n\n' + text.slice(text.length - tailLen).trimStart();
+}
+
+function insertAiOverview(text, overview, model = '') {
+  const start = '<!-- paper-ai-overview:start -->', end = '<!-- paper-ai-overview:end -->';
+  if (text.includes(start)) return text;
+  const sanitizedParagraphs = String(overview || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split(/\r?\n\s*\r?\n/)
+    .map(p => compact(
+      p.split(/\r?\n/)
+        .map(line => line.replace(/^\s*#+\s*/, '').replace(/^\s*[-*_]{3,}\s*$/, '').trim())
+        .filter(Boolean)
+        .join(' ')
+    ))
+    .filter(Boolean);
+  if (!sanitizedParagraphs.length) return text;
+  const cleanModel = String(model || 'AI').replace(/[\r\n]/g, '');
+  const block = start + '\n## AI 论文概述\n\n' + sanitizedParagraphs.join('\n\n') +
+    '\n\n*AI 全文概述（' + cleanModel + '，基于 PDF 正文生成），关键数值与硬件配置请核对原文。*\n' + end + '\n\n';
+  const figEnd = '<!-- paper-main-figure:end -->';
+  const figIdx = text.indexOf(figEnd);
+  if (figIdx >= 0) {
+    const afterFig = figIdx + figEnd.length;
+    return text.slice(0, afterFig).trimEnd() + '\n\n' + block + text.slice(afterFig).replace(/^\s*\n/, '');
+  }
+  const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
+  const split = fm ? fm[0].length : 0, body = text.slice(split);
+  const abstract = /^## 原文摘要[ \t]*\r?\n[\s\S]*?(?=^## |$(?![\s\S]))/m.exec(body);
+  const heading = /^# [^\r\n]+(?:\r?\n|$)/m.exec(body);
+  const at = abstract ? split + abstract.index + abstract[0].length : heading ? split + heading.index + heading[0].length : split;
+  return text.slice(0, at) + '\n' + block + text.slice(at).replace(/^\r?\n/, '');
+}
+
+function fillMissingAbstract(text, abstract, sourceLine = '摘要来源：本地 PDF') {
+  const clean = compact(abstract);
+  if (!clean) return text;
+  const placeholder = '## 原文摘要\n\n来源未提供摘要，待补充。';
+  if (!text.includes(placeholder)) return text;
+  return text.replace(placeholder, '## 原文摘要\n\n' + clean + (sourceLine ? '\n\n' + sourceLine : ''));
+}
+
 function insertMainFigure(text, imagePath, figure) {
   const start='<!-- paper-main-figure:start -->',end='<!-- paper-main-figure:end -->';
   if(text.includes(start))return text;
   const caption=compact(figure.caption);
-  const sourceHref=figure.anchor?figure.pageUrl+'#'+figure.anchor:figure.pageUrl;
-  const block=start+'\n![['+imagePath+']]\n\n'+caption+'\n\n[原文图示来源](<'+sourceHref+'>)\n'+end+'\n\n';
+  let sourceLink = '';
+  if (figure.localSource) {
+    const pageSuffix = figure.page ? '#page=' + figure.page : '';
+    const label = figure.page ? '原文图示来源：本地 PDF 第 ' + figure.page + ' 页' : '原文图示来源：本地 PDF';
+    sourceLink = '[' + label + '](<' + encodeURI(figure.localSource) + pageSuffix + '>)';
+  } else if (figure.pageUrl) {
+    const sourceHref=figure.anchor?figure.pageUrl+'#'+figure.anchor:figure.pageUrl;
+    sourceLink = '[原文图示来源](<' + sourceHref + '>)';
+  }
+  const block=start+'\n![['+imagePath+']]'+(caption?'\n\n'+caption:'')+(sourceLink?'\n\n'+sourceLink:'')+'\n'+end+'\n\n';
   // 摘要优先展示，主图放在摘要之后、阅读笔记之前。
   const fm=/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
   const split=fm?fm[0].length:0,body=text.slice(split);
   const heading=/^# [^\r\n]+(?:\r?\n|$)/m.exec(body);
-  const abstract=/^## 原文摘要[ \t]*\r?\n[\s\S]*?(?=^## |$(?![\s\S]))/m.exec(body);
-  const at=abstract?split+abstract.index+abstract[0].length:heading?split+heading.index+heading[0].length:split;
-  return text.slice(0,at)+'\n'+block+text.slice(at).replace(/^\r?\n/,'');
+  const abstract=/^## 原文摘要[ \t]*\r?\n[\s\S]*?(?=^## |<!-- paper-ai-overview:start -->|$(?![\s\S]))/m.exec(body);
+  const ovIdx=text.indexOf('<!-- paper-ai-overview:start -->');
+  const baseAt=abstract?split+abstract.index+abstract[0].length:heading?split+heading.index+heading[0].length:split;
+  const at=ovIdx>=0?Math.min(baseAt,ovIdx):baseAt;
+  return text.slice(0,at).trimEnd()+'\n\n'+block+text.slice(at).replace(/^\s*\n/,'');
 }
 function isPdf(data) {
   const bytes = new Uint8Array(data);
@@ -849,4 +1161,4 @@ function buildNote(meta, pdf, folder, imported, templateBody) {
     (localPdf ? '[打开本地 PDF](<' + encodeURI('paper.pdf') + '>)\n\n' : '> PDF 暂未下载，可使用“论文导入：为当前论文补入本地 PDF”。\n\n') +
     '## 中文摘要\n\n中文翻译待补充。\n\n## 原文摘要\n\n' + (meta.abstract || '来源未提供摘要，待补充。') + (meta.abstract?'\n\n摘要来源：['+(meta.abstractSource||meta.url)+']('+(meta.abstractSource||meta.url)+')':'')+'\n\n'+(templateBody??paperBody(meta.readingDepth));
 }
-module.exports = { paperFolder, translationEndpoint, parseInput, canonicalArxiv, canonicalDoi, samePaper, safeName, parseArxivHtml, parseArxivAtom, fromCrossref, fetchMetadata, matchArxivEntry, enrichFromArxiv, openPdfCandidates, figureScore, parseFigureCandidates, automaticFigure, gunzipBytes, parseTar, cleanTexCaption, parseTexFigureCandidates, fetchFigures, imageExtension, insertMainFigure, isPdf, paperBody, originalAbstract, moveAbstractsToTop, insertTranslation, templateMarkdown, buildNote };
+module.exports = { paperFolder, translationEndpoint, parseInput, canonicalArxiv, canonicalDoi, samePaper, safeName, parseArxivHtml, parseArxivAtom, fromCrossref, reconstructOpenAlexAbstract, enrichFromOpenAlex, fetchMetadata, matchArxivEntry, enrichFromArxiv, openPdfCandidates, figureScore, parseFigureCandidates, automaticFigure, gunzipBytes, parseTar, cleanTexCaption, parseTexFigureCandidates, fetchFigures, imageExtension, orderPdfPageLines, extractAbstractFromPdfLines, findPdfFigureCaptions, extractPaperTextForOverview, insertAiOverview, fillMissingAbstract, insertMainFigure, isPdf, paperBody, originalAbstract, moveAbstractsToTop, insertTranslation, templateMarkdown, buildNote };

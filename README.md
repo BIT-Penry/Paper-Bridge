@@ -35,17 +35,17 @@ Create a regular note in your vault with the headings, tables, or checklists you
 
 In **Settings → Paper Bridge**, find the custom reading templates under import settings, add the note, and optionally set it as the default. At import time, Paper Bridge inserts the latest template body after the abstracts and figure, skipping its YAML properties. Edits apply to future imports. If you move or rename the template file, register its new path.
 
-## Translate abstracts into Chinese
+## Translate abstracts and generate AI overviews
 
-Translation is optional and starts turned off. In the Paper Bridge settings, choose a provider or enter a custom OpenAI-compatible endpoint. Enter the base URL and API key, then fetch the model list or type a model name. Select the verify-and-enable button to test the connection with a sample sentence. You can also translate an existing paper's abstract from the command palette.
+Translation and AI overview generation are optional and start turned off. In the Paper Bridge settings, choose a provider or enter a custom OpenAI-compatible endpoint. Enter the base URL and API key, then fetch the model list or type a model name. Select the verify-and-enable button to test the connection with a sample sentence. You can also translate an existing paper's abstract or run the AI overview command from the command palette.
 
-When translation is enabled, the selected provider receives the original abstract and may charge for the request. The key is stored in Obsidian's keychain on the current device. If translation fails, the reading note is still created.
+When enabled, the selected provider receives the original abstract (for translation) or extracted PDF body text (for the full-text overview, which uses more tokens) and may charge for the request. The key is stored in Obsidian's keychain on the current device. If translation or overview generation fails, the reading note is still created.
 
 ## PDFs and figures
 
-Paper Bridge checks the original source for an accessible PDF. It can also match an arXiv preprint by title and authors or look up an open copy through Semantic Scholar. The note records the PDF source and version. If you have a local copy, use the command palette to attach it.
+Paper Bridge checks the original source for an accessible PDF, falls back to OpenAlex for missing abstracts and open-access PDF links, and can match an arXiv preprint by title and authors or look up an open copy through Semantic Scholar. The note records the PDF source and version. You can also drag and drop a local PDF directly into the import modal or attach it later via the command palette, which automatically backfills any missing abstract from the PDF text.
 
-To find the main figure, Paper Bridge looks for captions in the paper's HTML that describe the architecture, framework, or system overview, and falls back to the official arXiv TeX source bundle when no HTML version is available (rendering standalone PDF figures to PNG). The note embeds the image and uses it as its cover. If the choice is ambiguous, run the main figure command on the open note and choose by caption. Non-arXiv papers available only as PDFs require a manually supplied figure. Supported image formats are PNG, JPEG, GIF, and WebP. The size limits are 20 MB per figure and 80 MB per PDF.
+To find the main figure, Paper Bridge looks for captions in the paper's HTML that describe the architecture, framework, or system overview, and falls back to the official arXiv TeX source bundle when no HTML version is available (rendering standalone PDF figures to PNG). The note embeds the image and uses it as its cover. If the choice is ambiguous, run the main figure command on the open note and choose by caption. For papers available only as local PDFs, use the interactive PDF figure cropper command to detect captions, adjust the crop box, and export a PNG directly into `images/`. Supported image formats are PNG, JPEG, GIF, and WebP. The size limits are 20 MB per figure and 80 MB per PDF.
 
 ## Development
 
