@@ -20,7 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Paper Bridge 0.2.0, integrated distribution, 2026-12-17
+Paper Bridge 0.2.1, integrated distribution, 2026-12-17
 GNU Affero General Public License version 3 (see LICENSE).
 The original Paper Bridge MIT grant remains in licenses/PAPER-BRIDGE-MIT.txt.
 
@@ -30,5 +30,6 @@ Modified by BIT-Penry on 2026-12-16 and 2026-12-17 for PDF reading in
 Paper Bridge. Changes include Chinese UI, ink categories, annotation
 layout, selection and continuation across pages, tag filters, sidebar
 previews, keyboard actions and the Paper Bridge component adapter.
+The JSZip schedulers use timers instead of legacy script elements.
 The four bundled dependency notices are in licenses/. See docs/reader-source.md
 for the source, build instructions and the reader modification record.

@@ -1,6 +1,6 @@
-# Rebuilding the PDF reader in Paper Bridge 0.2.0
+# Rebuilding the PDF reader in Paper Bridge 0.2.1
 
-The [complete source archive](https://github.com/BIT-Penry/Paper-Bridge/releases/download/0.2.0/paper-bridge-0.2.0-source.zip) contains Paper Bridge, the unmodified Annotator source tree and the exact upstream release input. No Obsidian vault, credentials or network calls are required to build and test Paper Bridge with Node.js 18 or later.
+The [complete source archive](https://github.com/BIT-Penry/Paper-Bridge/releases/download/0.2.1/paper-bridge-0.2.1-source.zip) contains Paper Bridge, the unmodified Annotator source tree and the exact upstream release input. No Obsidian vault, credentials or network calls are required to build and test Paper Bridge with Node.js 18 or later.
 
 1. Start in the Paper Bridge directory. Run `npm test` and `npm run check`. The build reads the checked-in customized reader and produces `main.js` and `styles.css`. Copy these and `manifest.json` to the vault's `.obsidian/plugins/paper-bridge/` directory and enable Paper Bridge.
 2. To verify the earlier reader modifications, run `node scripts/restore-reader.cjs ../annotator-0.3.9-release/main.js` in the archive. With a Git checkout, supply [upstream main.js](https://github.com/elias-sundqvist/obsidian-annotator/releases/download/0.3.9/main.js) instead. Each row of `reader/annotator-edits.json` records the original byte offset, original text and replacement. The script checks the original SHA-256 and compares the reconstructed file with `reader/annotator.js`. A second argument writes a new file instead, for editing the patch. The unmodified stylesheet is `reader/annotator.css`.

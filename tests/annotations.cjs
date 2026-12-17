@@ -3,6 +3,33 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const {Element}=require('./dom.cjs');
 const source=fs.readFileSync(require.resolve('../main.js'),'utf8');
+assert.doesNotMatch(source, /createElement\(\s*["'`]script["'`]/i);
+// Exercise the vendored JSZip schedulers without MessageChannel or DOM support.
+{
+  const queue=[];
+  const scope={setTimeout:(fn,delay,...args)=>queue.push(()=>fn(...args))};
+  scope.self=scope;
+  function scheduler(id) {
+    const marker='],'+id+':[function(e,t,n){';
+    const start=source.indexOf(marker);
+    assert.notEqual(start,-1);
+    const mod={};
+    const code=source.slice(start+marker.length,source.indexOf('},{}]',start));
+    vm.runInNewContext('(function(e,t,n){'+code+'})(null,mod,{})',{self:scope,mod,setTimeout:scope.setTimeout});
+    return mod.exports;
+  }
+  const next=scheduler(36);
+  scheduler(54);
+  const seen=[];
+  next(()=>seen.push('first'));
+  next(()=>seen.push('second'));
+  scope.clearImmediate(scope.setImmediate(()=>seen.push('cancelled')));
+  scope.setImmediate(arg=>seen.push(arg),'third');
+  assert.deepEqual(seen,[]);
+  for(const run of queue)run();
+  assert.deepEqual(seen,['first','second','third']);
+  console.log('PASS: reader fallback schedules callbacks in order, supports cancellation and needs no script tags.');
+}
 class Component {
   addChild(c){return c;}
   registerEvent(){} register(){} removeChild(){}

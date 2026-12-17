@@ -6,6 +6,8 @@
 [94826, "s.textContent=\"Choose annotation\",", "s.textContent=\"选择批注\","],
 [95225, "m.label||\"Highlight\"}", "m.label||\"荧光笔\"}"],
 [95353, "h.textContent=\"Cancel\",", "h.textContent=\"取消\","],
+[164335, "else if(r.setImmediate||r.MessageChannel===void 0)i=\"document\"in r&&\"onreadystatechange\"in r.document.createElement(\"script\")?function(){var h=r.document.createElement(\"script\");h.onreadystatechange=function(){f(),h.onreadystatechange=null,h.parentNode.removeChild(h),h=null},r.document.documentElement.appendChild(h)}:function(){", "else if(r.setImmediate||r.MessageChannel===void 0)i=function(){"],
+[214624, "):h&&\"onreadystatechange\"in h.createElement(\"script\")?(s=h.documentElement,function(w){var y=h.createElement(\"script\");y.onreadystatechange=function(){m(w),y.onreadystatechange=null,s.removeChild(y),y=null},s.appendChild(y)}", ""],
 [906025, "text:\"Choose an offline reading copy\"}", "text:\"选择离线阅读副本\"}"],
 [906176, "text:\"Open this annotation collection with:\"}", "text:\"选择打开此批注集的方式\"}"],
 [906372, "text:\"Cancel\"}", "text:\"取消\"}"],
