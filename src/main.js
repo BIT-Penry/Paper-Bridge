@@ -416,7 +416,7 @@ function paperValueTone(key, fm) {
   return '';
 }
 module.exports = class PaperBridge extends Plugin {
-  paperTemplate(depth='粗读') { return {fm:{'类型':'论文笔记','阅读状态':'待读','阅读深度':depth==='精读'?'精读':'粗读','作者':[],'工作单位':[],'年份':'','DOI':'',tags:[],cover:''},body:'## 中文摘要\n\n中文翻译待补充。\n\n## 原文摘要\n\n来源未提供摘要，待补充。\n\n'+core.paperBody(depth)}; }
+  paperTemplate(depth='粗读') { return {fm:{'类型':'论文笔记','阅读状态':'待读','阅读深度':depth==='精读'?'精读':'粗读','作者':[],'工作单位':[],'年份':'','DOI':'',tags:[],cover:''},body:withAnnotationPreview('## 中文摘要\n\n中文翻译待补充。\n\n## 原文摘要\n\n来源未提供摘要，待补充。\n\n'+core.paperBody(depth))}; }
   async onload() {
     const saved=await this.loadData()||{};
     this.settings=Object.fromEntries(Object.entries(DEFAULT_SETTINGS).map(([key,value])=>[key,typeof saved[key]===typeof value?saved[key]:value]));
@@ -427,6 +427,13 @@ module.exports = class PaperBridge extends Plugin {
     this.settings.templatePaths=Array.isArray(saved.templatePaths)?[...new Set(saved.templatePaths.filter(p=>typeof p==='string' && /\.md$/i.test(p)))]:[];
     if(!['粗读','精读',...this.settings.templatePaths].includes(this.settings.defaultDepth))this.settings.defaultDepth='粗读';
     this.addSettingTab(new PaperBridgeSettings(this.app,this));
+    if (this.app.workspace?.containerEl && this.app.vault?.adapter) {
+      try { await startPdfReader(this); }
+      catch (err) {
+        console.error('Paper Bridge PDF reader failed to start',err);
+        new Notice('Paper Bridge 批注模块未能启动，论文导入仍可使用。',10000);
+      }
+    }
     this.importing = new Set();
     this.translating = new Set();
     this.noteLocks = new Map();
@@ -1035,7 +1042,8 @@ module.exports = class PaperBridge extends Plugin {
       const pdfPath = folder + '/paper.pdf';
       if (pdf && this.app.vault.getAbstractFileByPath(pdfPath)) throw new Error('论文文件夹已存在 paper.pdf，请先检查原文件；没有覆盖。');
       // 笔记先建立，即使 PDF 写入失败仍留下可继续补入的入口。
-      const note = await this.app.vault.create(notePath, core.buildNote(meta, null, folder, dateToday(), templateBody));
+      const text = core.buildNote(meta, null, folder, dateToday(), templateBody);
+      const note = await this.app.vault.create(notePath, meta.templatePath ? text : withAnnotationPreview(text));
       let pdfSaved=false;
       if (pdf) {
         try {
@@ -1841,6 +1849,16 @@ class PaperBridgeSettings extends PluginSettingTab {
       setIcon(icon,iconName);
       row.createEl('h3',{text:headingText,cls:'pb-section-title'});
     };
+    const readerTab=this.plugin.pdfReader?.settingsTab;
+    if (readerTab) {
+      const details=containerEl.createEl('details',{cls:'pb-settings-section pb-reader-settings'});
+      details.createEl('summary',{text:'PDF 阅读与批注 · 配色、侧栏与快捷键'});
+      details.ontoggle=()=>{
+        if (!details.open) return;
+        details.appendChild(readerTab.containerEl);
+        readerTab.display();
+      };
+    }
     sectionHeading('folder-down','导入设置');
     const imports=containerEl.createDiv({cls:'pb-settings-section'});
     const folderSetting=new Setting(imports).setName('论文保存目录').setDesc('仓库内的相对路径，每篇论文建立“年份-题目”子目录。');

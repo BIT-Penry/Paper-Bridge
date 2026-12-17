@@ -20,6 +20,12 @@ For manual installation, download the [plugin ZIP](https://github.com/BIT-Penry/
 
 Each paper gets a folder named by year and title. Author affiliations (`工作单位`) are populated automatically from OpenAlex, Crossref, or arXiv HTML—and optionally from page-1 header/footnotes and Acknowledgments of the local PDF when an AI provider is enabled (existing values are never overwritten). You can also run **为已有论文笔记批量补全工作单位** from the command palette or Settings to backfill older notes in bulk. When available, the PDF is saved as `paper.pdf` and the main figure in `images/`. Importing a recognized DOI or arXiv ID again opens the existing note. Changing the reading depth property preserves what you have written.
 
+## Read and annotate PDFs
+
+Open a local PDF, select text and press **H** for highlight, **U** for underline, **W** for a wavy underline or **A** for a Markdown note. Use **＋ 续选** to combine separate passages. A sibling `.annotations.md` file stores the annotations. Make a backup before changing readers. Disable standalone Annotator in this vault before enabling the integrated reader. Its settings remain separate.
+
+The sidebar shows the current paper. The annotation center collects PDF annotations across the vault. Add tags in the note editor, then select one or more tags to find annotations carrying **all** of them. Color and text filters narrow the results further. Use the command palette to add an annotation preview to an older paper note. The reader interface is in Chinese. Reading and tagging local text-based PDFs works offline. Optional OCR can download recognition assets from the Annotator GitHub releases.
+
 ## Use your own Markdown template
 
 Create a regular note in your vault with the headings, tables, or checklists you want in each new paper note. For example:
@@ -59,4 +65,4 @@ npm test
 
 See the [desktop test notes](https://github.com/BIT-Penry/Paper-Bridge/blob/main/docs/manual-test-2026-11-11.md) and the [release checklist](https://github.com/BIT-Penry/Paper-Bridge/blob/main/docs/release-checklist.md).
 
-Paper Bridge is licensed under the MIT License. Paper PDFs, figures, and abstracts belong to their respective rights holders. Provider icons are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).
+The integrated plugin is distributed under [GNU AGPLv3](LICENSE). It includes a modified [Annotator 0.3.9](https://github.com/elias-sundqvist/obsidian-annotator) by Elias Sundqvist. See the [source and rebuild instructions](docs/reader-source.md), [original Paper Bridge MIT notice](licenses/PAPER-BRIDGE-MIT.txt) and [third-party notices](THIRD-PARTY-NOTICES.txt). Paper PDFs, figures, and abstracts belong to their respective rights holders. Provider icons are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).

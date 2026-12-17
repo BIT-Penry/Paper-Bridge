@@ -1,16 +1,16 @@
 {
   "name": "obsidian-paper-bridge",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "private": true,
-  "description": "Import papers, PDFs, bilingual abstracts and reading notes into Obsidian.",
-  "license": "MIT",
+  "description": "Import research papers, annotate local PDFs, and review Markdown notes across papers by color and tag.",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "build": "node scripts/build.cjs",
     "check": "node --check src/core.js && node --check src/main.js && node --check main.js",
-    "test": "npm run build && node tests/core.cjs && node tests/reading.cjs && node tests/settings.cjs && node tests/figure-import.cjs && node tests/import-ui.cjs && node tests/local-pdf-enrich.cjs"
+    "test": "npm run build && node tests/core.cjs && node tests/reading.cjs && node tests/settings.cjs && node tests/figure-import.cjs && node tests/import-ui.cjs && node tests/local-pdf-enrich.cjs && node tests/annotations.cjs"
   },
   "repository": {
     "type": "git",

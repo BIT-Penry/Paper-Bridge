@@ -7,7 +7,7 @@
 - 验证 API Key 只进入 Obsidian 钥匙串，关闭翻译时无模型请求。
 - 检查原文图的显示、主图选择及翻译质量。
 - 补充真实截图、支持渠道和 GitHub 仓库链接。
-- 确认作者署名、MIT 许可证和第三方素材说明。
+- 核对整合版 AGPLv3、原 MIT 许可、第三方声明和对应源码包。
 - 审查当前 Obsidian 官方插件要求，运行推荐检查。
 - 使用与 manifest 版本一致的标签创建 GitHub Release，附上 main.js、manifest.json 和 styles.css。
 - 测试版稳定后，再申请加入 Obsidian 社区目录。

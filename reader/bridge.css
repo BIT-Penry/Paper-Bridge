@@ -1,0 +1,261 @@
+/* PDF 高亮保持浅色，悬停时只略微加深。 */
+.page[data-page-number] > .annotator-native-marks,
+.annotator-draft-marks[data-annotator-style="highlight"] {
+  --annotator-mark-opacity: 0.2;
+  --annotator-mark-opacity-dark: 0.2;
+}
+
+.page[data-page-number] .annotator-native-mark[data-annotator-style="highlight"]:is(:hover, .is-hover, .is-active, .mobile-tap) {
+  background: color-mix(in srgb, rgb(var(--annotator-ink)) 85%, var(--annotator-mark-shade));
+}
+
+/* 线条由 ::after 绘制。禁止带评论、激活和跳转闪烁时给文字铺底色。 */
+.page[data-page-number] .annotator-line-marks .annotator-native-mark:is([data-annotator-style="underline"], [data-annotator-style="squiggly"]) {
+  --annotator-line-thickness: 1px;
+  background: transparent !important;
+}
+
+/* 复用 Annotator 的六个颜色标识，保留已有文件和标签。 */
+body[class] {
+  --annotator-yellow: 0, 151, 145;
+  --annotator-blue: 49, 106, 192;
+  --annotator-green: 78, 161, 95;
+  --annotator-pink: 211, 93, 105;
+  --annotator-purple: 121, 105, 187;
+  --annotator-orange: 45, 163, 210;
+}
+.pb-annotations { margin-block: .7em 1.5em; }
+.pb-ann-bar, .pb-ann-head { display:flex; align-items:center; flex-wrap:wrap; gap:.45em .8em; }
+.pb-ann-bar { margin-bottom:.9em; font-size:var(--font-ui-small); }
+.pb-ann-bar strong { margin-right:auto; }
+.pb-ann-bar select { max-width:12em; font-size:inherit; }
+.pb-ann-card, .pb-ann-popover {
+  border:1px solid var(--background-modifier-border);
+  border-left:3px solid rgb(var(--annotator-ink, var(--annotator-blue)));
+  border-radius:6px;
+  background:var(--background-primary);
+  color:var(--text-normal);
+  line-height:1.65;
+  padding:.75em 1em;
+}
+.pb-ann-card { margin-bottom:.8em; }
+.pb-ann-head, .pb-ann-empty { color:var(--text-muted); font-size:var(--font-ui-small); }
+.pb-ann-head a { margin-left:auto; cursor:pointer; }
+.pb-ann-warning { color:var(--text-error); }
+.pb-ann-quote { margin-top:.45em; color:var(--text-normal); font-family:"Times New Roman","Songti SC",SimSun,serif; }
+.pb-ann-quote + .pb-ann-text { margin-top:.6em; padding-top:.6em; border-top:1px solid var(--background-modifier-border); }
+.pb-ann-text, .pb-ann-popover { overflow-wrap:anywhere; }
+:is(.pb-ann-text,.pb-ann-popover) > :first-child { margin-top:0; }
+:is(.pb-ann-text,.pb-ann-popover) > :last-child { margin-bottom:0; }
+.pb-ann-popover {
+  position:fixed; inset:auto; margin:0; box-sizing:border-box; z-index:var(--layer-tooltip, 1000);
+  width:min(25rem,85vw); max-height:38vh; overflow:hidden;
+  font-size:var(--font-ui-medium); box-shadow:var(--shadow-s);
+}
+body .page[data-page-number] .annotator-native-mark.pb-ann-previewing { --no-tooltip:true !important; }
+
+/* 侧栏只压缩阅读卡片，不限制编辑器和论文笔记里的全文。 */
+.annotator-sidebar .pb-ink-heading {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  margin-bottom: .35em;
+  min-height: 1.6em;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.pb-ink-heading::before {
+  content: "";
+  width: .68em;
+  height: .68em;
+  border-radius: 50%;
+  background: rgb(var(--annotator-ink));
+}
+.annotator-sidebar .pb-ink-heading .pb-ink-toggle {
+  margin-left: auto;
+  font: inherit;
+  color: var(--text-accent);
+  padding: 0 .25em;
+}
+.annotator-sidebar .pb-ink-toggle[hidden] { display: none; }
+.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > :is(.annotator-card-quote, .annotator-card-comment) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.55;
+  max-height: 2lh;
+  overflow: hidden;
+}
+.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > .annotator-card-comment :is(p, li, ol, ul) {
+  margin-block: 0;
+  line-height: inherit;
+}
+.annotator-sidebar .pb-ink-card.is-selected { background: rgba(var(--annotator-ink), .085); }
+
+/* 选区工具栏沿用 Annotator 的数字键顺序。 */
+body:not(.is-mobile) .annotator-selection-inks [data-pb-key] {
+  position:relative;
+  margin-bottom:14px;
+}
+body:not(.is-mobile) .annotator-selection-inks [data-pb-key]::before {
+  content:attr(data-pb-key);
+  position:absolute;
+  inset:calc(100% + 3px) 0 auto;
+  font:500 10px/12px var(--font-interface);
+  color:var(--text-muted);
+  text-align:center;
+}
+.annotator-sidebar .annotator-ink-filter { flex-wrap:wrap; gap:5px; padding:7px 0 3px; }
+.annotator-sidebar .annotator-ink-filter :is(.pb-filter-all,button.annotator-ink-swatch) {
+  max-width:100%; width:auto !important; height:24px !important; padding:0 7px !important;
+  display:inline-flex; align-items:center; gap:5px; border:0; border-radius:6px !important;
+  box-shadow:none; color:var(--text-muted); background:transparent; font-size:var(--font-ui-smaller);
+  transform:none; opacity:1; cursor:pointer;
+}
+.annotator-sidebar .annotator-ink-filter button.annotator-ink-swatch::before,
+.pb-ann-group::before,.pb-ann-kind::before {
+  content:""; display:inline-block; flex:none; width:.65em; height:.65em;
+  border-radius:50%; background:rgb(var(--annotator-ink));
+}
+.annotator-sidebar .annotator-ink-filter button:is(:hover,[aria-pressed="true"]) {
+  background:var(--background-modifier-hover); color:var(--text-normal); font-weight:600;
+}
+.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > .annotator-card-comment {
+  -webkit-line-clamp:3; max-height:3lh;
+}
+.pb-ann-bar input[type="search"] { flex:1 1 15em; min-width:0; }
+.pb-ann-bar .pb-ann-mode { color:var(--text-accent); font-size:var(--font-ui-small); }
+.pb-ann-group, .pb-ann-kind { display:flex; align-items:center; gap:.5em; }
+.pb-ann-group { margin:1.2em 0 .55em; }
+.pb-ann-source { margin-bottom:.35em; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
+.pb-ann-popover { pointer-events:auto; display:flex; flex-direction:column; gap:.5em; }
+.pb-ann-popover[popover]:not(:popover-open) { display:none; }
+.pb-ann-popover .pb-ann-kind { flex:none; font-size:var(--font-ui-small); color:var(--text-muted); }
+.pb-ann-popover .pb-ann-text { max-height:8lh; overflow:hidden; min-height:0; }
+.pb-ann-popover.pb-ann-full { max-height:65vh; }
+.pb-ann-popover.pb-ann-full .pb-ann-text { overflow:auto; max-height:none; overscroll-behavior:contain; }
+.pb-ann-popover .pb-ann-more { align-self:flex-end; flex:none; color:var(--text-accent); font-size:var(--font-ui-small); }
+.pb-ann-popover .pb-ann-more[hidden] { display:none; }
+
+/* 长笔记由正文滚动，推荐标签保留完整行高。 */
+.annotator-floating-composer .annotator-tag-suggestions {
+  flex:none;
+  flex-wrap:wrap;
+  align-items:flex-start;
+  max-height:min(6rem, 16vh);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+.annotator-floating-composer .annotator-tag-suggestions button.annotator-tag {
+  display:inline-block;
+  max-width:100%;
+  min-height:22px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media (max-height:500px) {
+  .annotator-floating-composer:not(.is-sheet):has(.annotator-tag-suggestions:not(:empty)) .annotator-rich-editor {
+    min-height:2.5em;
+  }
+}
+
+/* 常用标签固定在前，原有推荐在下方。小窗口只滚动标签区。 */
+.annotator-tag-suggestions.pb-tag-picker {
+  display:block;
+  max-height:min(6rem,16vh);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+.pb-tag-picker > div { display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px; }
+.pb-tag-picker .pb-recent-tags:not(:empty) { margin-top:5px; }
+.pb-tag-picker button.annotator-tag {
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.pb-tag-picker .pb-common-tags button.annotator-tag {
+  border-style:solid;
+  color:var(--text-muted);
+  min-height:22px;
+}
+.pb-tag-picker .pb-common-tags button.annotator-tag[aria-pressed="true"] {
+  background:rgba(var(--annotator-yellow),.15);
+  border-color:rgba(var(--annotator-yellow),.65);
+  color:var(--text-normal);
+}
+.pb-tag-picker .pb-common-tags button.annotator-tag[aria-pressed="true"]::before { content:"✓ "; }
+
+/* 续选时将工具栏留在阅读窗底部；临时选区随 PDF 文字层一起滚动。 */
+::highlight(pb-continued) { background-color:rgba(0,151,145,.24); }
+.annotator-selection-actions:has(.pb-part-action) {
+  max-width:calc(100vw - 16px);
+  flex-wrap:wrap;
+}
+.annotator-selection-actions.pb-continuing {
+  top:auto !important;
+  bottom:var(--pb-bottom);
+  left:var(--pb-center) !important;
+  transform:translateX(-50%);
+  animation:none;
+  width:max-content;
+  max-width:min(var(--pb-width),calc(100vw - 16px));
+  justify-content:center;
+  padding:6px 9px;
+  border-radius:14px;
+}
+.annotator-selection-actions .pb-part-count {
+  font-size:var(--font-ui-smaller);
+  white-space:nowrap;
+  color:var(--text-muted);
+  margin:0 .4em;
+}
+.annotator-selection-actions button.pb-part-action {
+  height:26px;
+  padding:0 8px;
+  font-size:var(--font-ui-small);
+  border:0;
+  box-shadow:none;
+  background:transparent;
+  color:var(--text-normal);
+  border-radius:12px;
+  cursor:pointer;
+}
+.annotator-selection-actions:not(.pb-continuing) button.pb-part-action,
+.annotator-selection-actions button.pb-part-done {
+  background:rgba(0,151,145,.13);
+  color:var(--text-normal);
+  font-weight:600;
+}
+.annotator-selection-actions button.pb-part-action:hover { background:rgba(0,151,145,.24); }
+
+/* 标签与颜色独立筛选。两行按钮各 24px，行距 4px。 */
+.annotator-sidebar-toolbar:has(.pb-tags-filter:not(:empty)) { flex-wrap:wrap; row-gap:0; }
+.annotator-sidebar-toolbar:has(.pb-tags-filter:not(:empty)) .annotator-search { flex-basis:100%; }
+.pb-tags-filter { flex:0 0 100%; min-width:0; max-width:100%; font-size:var(--font-ui-smaller); }
+.pb-tags-filter:empty { display:none; }
+.pb-annotations .pb-tags-filter:not(:empty) { margin:0 0 .9em; }
+.annotator-sidebar .pb-tags-filter:not(:empty) { padding-top:5px; }
+.pb-tags-filter .pb-tags-empty { color:var(--text-muted); line-height:1.6; }
+.pb-tags-clip { max-height: min(25vh, 220px); overflow:auto; overscroll-behavior:contain; }
+.pb-tags-clip.is-collapsed { max-height:52px; overflow:clip; }
+.pb-tags-row { position:relative; display:flex; flex-wrap:wrap; gap:4px; }
+.pb-tags-filter button {
+  display:inline-flex; align-items:center; gap:5px; max-width:100%; min-width:0;
+  height:24px; min-height:0; padding:0 7px; margin:0; border-radius:6px;
+  font:inherit; box-shadow:none; color:var(--text-muted); cursor:pointer;
+  background:transparent; border:1px solid var(--background-modifier-border);
+}
+.pb-tags-filter button span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pb-tags-filter button .pb-tags-count { font-variant-numeric:tabular-nums; opacity:.8; }
+.pb-tags-filter button:hover { background:var(--background-modifier-hover); }
+.pb-tags-filter button[aria-pressed="true"] {
+  background:rgba(var(--annotator-yellow),.14); color:var(--text-normal); border-color:rgba(var(--annotator-yellow),.55);
+}
+.pb-tags-filter button:disabled { opacity:.5; cursor:default; }
+.pb-tags-filter button:focus-visible { outline:2px solid var(--text-accent); outline-offset:-2px; }
+.pb-tags-filter button.pb-tags-more { border:0; color:var(--text-accent); }
+.pb-tags-filter button[hidden] { display:none; }
+
+.pb-reader-settings > summary { cursor:pointer; padding:12px; font-weight:600; color:var(--text-normal); }
+.pb-reader-settings > .annotator-settings { display:block; padding:0 12px; }
