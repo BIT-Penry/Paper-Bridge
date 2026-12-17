@@ -34,11 +34,15 @@ If you already use standalone Annotator, back up your annotations and disable it
 
 ![Selecting a PDF passage, writing a Markdown note, adding two tags, and hovering over the saved highlight in Obsidian](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/annotate-pdf.gif)
 
+The demos use the Blue Topaz theme with Charter and Kaiti SC. The annotation center follows your vault’s fonts and colors.
+
 With text selected, press **H** to highlight, **U** to underline, or **W** for a wavy underline. By default, annotations for `paper.pdf` are stored together in `paper.pdf.annotations.md` next to the PDF. Keep both files when backing up a paper.
 
 ## Find a passage across papers
 
-The sidebar filters the current PDF. For the entire vault, run **打开论文批注中心** (Open annotation center) from the command palette. The reader controls are in Chinese.
+Click the highlighter icon in the left ribbon or run **打开论文批注中心** (Open annotation center) from the command palette. The first time you open it, Paper Bridge creates `论文批注中心.md` in the vault root. You can also open that note directly in Reading view.
+
+The sidebar filters one PDF. The center searches across the vault. Switch between **研究分类** (group by category) and **原文顺序** (source order) without losing your search or selected tags.
 
 In this example, **消融实验** narrows six annotations to two. Adding **待验证** leaves just the one carrying **both tags**. Click **查看原文 ↗** to return to the marked sentence.
 

@@ -243,7 +243,17 @@ async function testCrossPage(){
   const search=center.all().find(e=>e.tag==='input');
   search.value='T2';search.oninput();
   assert(!text(center).includes('**note0**'));
+  const modeButton=name=>center.all().find(e=>e.tag==='button'&&e.textContent===name);
+  assert(center.classes.has('pb-center') && !note.classes.has('pb-center'));
+  assert.equal(modeButton('研究分类').attrs['aria-pressed'],'true');
+  assert(text(center).includes('第 2 页 · 下划线'));
+  modeButton('原文顺序').onclick();
+  assert.equal(modeButton('原文顺序').attrs['aria-pressed'],'true');
   assert(text(center).includes('第 2 页 · 下划线 · 研究启发'));
+  assert(!text(center).includes('**note0**'));
+  modeButton('研究分类').onclick();
+  assert.equal(modeButton('原文顺序').attrs['aria-pressed'],'false');
+  console.log('PASS: annotation center switches order without losing active search or restyling paper previews.');
   center.all().find(e=>e.textContent.includes('查看原文')).onclick({preventDefault(){},stopPropagation(){}});
   assert.deepEqual(jump,[[files[1].path,'note1']]);
   search.value='';search.oninput();

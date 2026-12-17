@@ -1,4 +1,4 @@
-// Paper Bridge 0.2.1 | AGPL-3.0-only | Source: https://github.com/BIT-Penry/Paper-Bridge/releases/tag/0.2.1
+// Paper Bridge 0.2.2 | AGPL-3.0-only | Source: https://github.com/BIT-Penry/Paper-Bridge/releases/tag/0.2.2
 //                     GNU AFFERO GENERAL PUBLIC LICENSE
 //                        Version 3, 19 November 2007
 //
@@ -683,7 +683,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 //
-// Paper Bridge 0.2.1, integrated distribution, 2026-12-17
+// Paper Bridge 0.2.2, integrated distribution, 2026-12-17
 // GNU Affero General Public License version 3 (see LICENSE).
 // The original Paper Bridge MIT grant remains in licenses/PAPER-BRIDGE-MIT.txt.
 //
@@ -4513,6 +4513,7 @@ function installPaperAnnotations(plugin) {
     const child = new MarkdownRenderChild(el);
     ctx.addChild(child);
     el.addClass('pb-annotations');
+    if (center) el.addClass('pb-center');
     let version = 0, rendered, timer, grouped=center;
     const tagState={selected:new Set()};
     const filters = {page:'',color:'',tag:'',paper:'',query:''};
@@ -4530,18 +4531,23 @@ function installPaperAnnotations(plugin) {
     function show(rows,problems) {
       clear();
       const bar = el.createDiv({cls:'pb-ann-bar'});
-      const count = bar.createEl('strong');
+      const count=center?bar.createSpan({cls:'pb-center-count',attr:{'aria-live':'polite'}}):bar.createEl('strong');
       if (!center && pdfFile()) {
         const open=bar.createEl('button',{text:'打开 PDF 批注',attr:{type:'button'}});
         open.onclick=()=>openPaperPdf(plugin,pdfFile()).catch(err=>plugin.pdfReader.fail(err));
       }
-      const mode=bar.createEl('button',{cls:'pb-ann-mode',attr:{type:'button'}});
-      mode.onclick=()=>{grouped=!grouped;draw();};
+      const modes=center?bar.createDiv({cls:'pb-center-order',attr:{role:'group','aria-label':'批注排列'}}):bar;
+      const mode=modes.createEl('button',{cls:'pb-ann-mode',attr:{type:'button'}});
+      const order=center?modes.createEl('button',{text:'原文顺序',attr:{type:'button'}}):null;
+      mode.onclick=()=>{grouped=center?true:!grouped;draw();};
+      if (order) order.onclick=()=>{grouped=false;draw();};
+      const fields=center?bar.createDiv({cls:'pb-center-fields'}):bar;
       const unique = values => [...new Set(values)];
       const select = (key,label,values,format) => {
         if (values.length<2 || !values.includes(filters[key])) filters[key]='';
         if (values.length<2) return;
-        const field = bar.createEl('select',{attr:{'aria-label':label}});
+        const wrap=center?fields.createDiv({cls:'pb-center-choice'}):fields;
+        const field = wrap.createEl('select',{attr:{'aria-label':label}});
         field.createEl('option',{text:label,attr:{value:''}});
         for (const value of values) field.createEl('option',{text:format(value),attr:{value}});
         field.value=filters[key];
@@ -4549,10 +4555,11 @@ function installPaperAnnotations(plugin) {
       };
       if (center) {
         const titles=new Map(rows.map(r=>[r.pdf,r.paper]));
-        select('paper','全部论文',[...titles.keys()],key=>titles.get(key));
-        const search=bar.createEl('input',{attr:{type:'search',placeholder:'搜索论文、原文、笔记或标签','aria-label':'搜索全部论文批注'}});
+        const searchBox=fields.createDiv({cls:'pb-center-search'});
+        const search=searchBox.createEl('input',{attr:{type:'search',placeholder:'搜索论文、摘录、笔记或标签','aria-label':'搜索全部论文批注'}});
         search.value=filters.query;
         search.oninput=()=>{filters.query=search.value;draw();};
+        select('paper','全部论文',[...titles.keys()],key=>titles.get(key));
       } else select('page','全部页码',unique(rows.map(r=>String(r.page))),v=>v==='0'?'无页码':'第 '+v+' 页');
       select('color','全部颜色',Object.keys(inkNames).filter(c=>rows.some(r=>r.color===c)),inkName);
       const tagBar=center?el.createDiv({cls:'pb-tags-filter'}):null;
@@ -4563,28 +4570,37 @@ function installPaperAnnotations(plugin) {
         if (rendered) child.removeChild(rendered);
         rendered = child.addChild(new Component());
         list.empty();
-        mode.setText(grouped?'按原文顺序':'按研究分类');
+        if (order) {
+          mode.setText('研究分类');
+          mode.setAttribute('aria-pressed',String(grouped));
+          order.setAttribute('aria-pressed',String(!grouped));
+        } else mode.setText(grouped?'按原文顺序':'按研究分类');
         const q=filters.query.trim().toLowerCase();
         const candidates=rows.filter(r=>(!filters.paper||r.pdf===filters.paper)&&
           (!filters.page||String(r.page)===filters.page)&&(!filters.color||r.color===filters.color)&&
           (!filters.tag||r.tags.includes(filters.tag))&&(!q||[r.paper,r.quote,r.text,inkName(r.color),...r.tags].join(' ').toLowerCase().includes(q)));
         const visible=center?pbFilterTags(tagBar,tagState,rows,candidates,draw,rendered):candidates;
         const total=visible.length===rows.length?rows.length:visible.length+' / '+rows.length;
-        count.setText((center?unique(visible.map(r=>r.pdf)).length+' 篇论文 · ':'')+total+' 条批注 · '+visible.filter(r=>r.text).length+' 条有笔记');
+        const noted=visible.filter(r=>r.text).length;
+        count.setText((center?unique(visible.map(r=>r.pdf)).length+' 篇论文 · ':'')+total+' 条批注'+
+          (center && noted===visible.length?'':' · '+noted+' 条有笔记'));
         if (!visible.length) list.createDiv({cls:'pb-ann-empty',text:rows.length?'没有符合条件的批注。':'在 PDF 中添加批注后，这里会自动显示摘录和笔记。'});
         for (const color of grouped?Object.keys(inkNames):[null]) {
           const section=color?visible.filter(r=>r.color===color):visible;
           if (!section.length) continue;
           if (color) {
-            const heading=list.createEl('h4',{cls:'pb-ann-group',text:inkName(color)+' · '+section.length});
+            const heading=list.createEl('h4',{cls:'pb-ann-group',text:inkName(color)+(center?'':' · '+section.length)});
+            if (center) heading.createSpan({cls:'pb-center-number',text:String(section.length)});
             heading.dataset.annotatorInk=color;
           }
           for (const row of section) {
             const card=list.createDiv({cls:'pb-ann-card'});
             card.dataset.annotatorInk=row.color;
-            if (center) card.createDiv({cls:'pb-ann-source',text:row.paper});
             const head=card.createDiv({cls:'pb-ann-head'});
-            head.createSpan({text:[row.page?'第 '+row.page+' 页':'全文',row.label,inkName(row.color)].join(' · ')});
+            if (center) head.createSpan({cls:'pb-ann-source',text:row.paper});
+            const meta=[row.page?'第 '+row.page+' 页':'全文',row.label];
+            if (!center || !grouped) meta.push(inkName(row.color));
+            head.createSpan({text:meta.join(' · ')});
             for (const tag of row.tags) head.createSpan({text:'#'+tag});
             const link=head.createEl('a',{text:'查看原文 ↗',cls:'internal-link',attr:{href:'#'}});
             link.onclick=event=>{
