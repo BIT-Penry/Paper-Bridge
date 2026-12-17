@@ -1,5 +1,5 @@
 // Count each annotation once per tag. Counts reflect the other active filters.
-function pbFilterTags(panel,state,all,candidates,redraw,owner) {
+function pbFilterTags(panel,state,all,candidates,redraw,owner,inCenter=false) {
   panel.empty();
   const tags=row=>new Set((row.tags||[]).filter(t=>t && !/^(underline|squiggly|strike-?out)$/i.test(t)));
   const counts=new Map();
@@ -7,7 +7,7 @@ function pbFilterTags(panel,state,all,candidates,redraw,owner) {
   const selected=state.selected;
   for (const tag of selected) if (!counts.has(tag)) selected.delete(tag);
   if (!counts.size) {
-    if (all.length) panel.createSpan({cls:'pb-tags-empty',text:'标签筛选 · 在批注里添加标签后可用'});
+    if (all.length && !inCenter) panel.createSpan({cls:'pb-tags-empty',text:'标签筛选 · 在批注里添加标签后可用'});
     return candidates;
   }
   const visible=candidates.filter(row=>{
@@ -43,7 +43,10 @@ function pbFilterTags(panel,state,all,candidates,redraw,owner) {
 
   // The width changes when a pane is resized or a hidden tab becomes visible.
   const Observer=panel.ownerDocument?.defaultView?.ResizeObserver;
-  if (Observer) {
+  if (inCenter) {
+    clip.scrollTop=state.scroll||0;
+    clip.onscroll=()=>{state.scroll=clip.scrollTop;};
+  } else if (Observer) {
     const more=panel.createEl('button',{cls:'pb-tags-more',attr:{type:'button'}});
     more.dataset.annotatorFocus=JSON.stringify(['','filter-more']);
     function layout() {

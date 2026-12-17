@@ -76,41 +76,72 @@ function installPaperAnnotations(plugin) {
     function show(rows,problems) {
       clear();
       const bar = el.createDiv({cls:'pb-ann-bar'});
-      const count=center?bar.createSpan({cls:'pb-center-count',attr:{'aria-live':'polite'}}):bar.createEl('strong');
+      if (center) {
+        const view=el.closest?.('.markdown-preview-view');
+        const fileTitle=view?.querySelector('.inline-title');
+        const heading=view?.querySelector('.el-h1 h1');
+        const duplicate=!!heading && heading.textContent.trim()===fileTitle?.textContent.trim();
+        el.classList?.toggle('pb-duplicate-title',duplicate);
+        const titled=[heading,fileTitle].some(h=>h?.getClientRects().length && h.textContent.trim());
+        if (!titled) bar.createSpan({cls:'pb-center-title',text:'批注中心',attr:{role:'heading','aria-level':'1'}});
+      }
+      const count=center?bar.createSpan({cls:'pb-center-count',attr:{role:'status','aria-live':'polite','aria-atomic':'true'}}):bar.createEl('strong');
       if (!center && pdfFile()) {
         const open=bar.createEl('button',{text:'打开 PDF 批注',attr:{type:'button'}});
         open.onclick=()=>openPaperPdf(plugin,pdfFile()).catch(err=>plugin.pdfReader.fail(err));
       }
-      const modes=center?bar.createDiv({cls:'pb-center-order',attr:{role:'group','aria-label':'批注排列'}}):bar;
+      const body=center?el.createDiv({cls:'pb-center-body'}):el;
+      const index=center?body.createDiv({cls:'pb-center-index'}):null;
+      const pane=center?body.createDiv({cls:'pb-center-pane'}):el;
+      const tools=center?pane.createDiv({cls:'pb-center-tools'}):bar;
+      const modes=center?tools.createDiv({cls:'pb-center-order',attr:{role:'group','aria-label':'批注排列'}}):bar;
       const mode=modes.createEl('button',{cls:'pb-ann-mode',attr:{type:'button'}});
       const order=center?modes.createEl('button',{text:'原文顺序',attr:{type:'button'}}):null;
       mode.onclick=()=>{grouped=center?true:!grouped;draw();};
       if (order) order.onclick=()=>{grouped=false;draw();};
-      const fields=center?bar.createDiv({cls:'pb-center-fields'}):bar;
+      const fields=center?tools.createDiv({cls:'pb-center-fields'}):bar;
       const unique = values => [...new Set(values)];
       const select = (key,label,values,format) => {
         if (values.length<2 || !values.includes(filters[key])) filters[key]='';
         if (values.length<2) return;
         const wrap=center?fields.createDiv({cls:'pb-center-choice'}):fields;
+        if (center && key==='color') wrap.addClass('pb-center-colors');
         const field = wrap.createEl('select',{attr:{'aria-label':label}});
         field.createEl('option',{text:label,attr:{value:''}});
         for (const value of values) field.createEl('option',{text:format(value),attr:{value}});
         field.value=filters[key];
         field.onchange=()=>{ filters[key]=field.value; draw(); };
+        return field;
       };
       if (center) {
         const titles=new Map(rows.map(r=>[r.pdf,r.paper]));
-        const searchBox=fields.createDiv({cls:'pb-center-search'});
+        const searchBox=bar.createDiv({cls:'pb-center-search'});
         const search=searchBox.createEl('input',{attr:{type:'search',placeholder:'搜索论文、摘录、笔记或标签','aria-label':'搜索全部论文批注'}});
         search.value=filters.query;
         search.oninput=()=>{filters.query=search.value;draw();};
         select('paper','全部论文',[...titles.keys()],key=>titles.get(key));
       } else select('page','全部页码',unique(rows.map(r=>String(r.page))),v=>v==='0'?'无页码':'第 '+v+' 页');
-      select('color','全部颜色',Object.keys(inkNames).filter(c=>rows.some(r=>r.color===c)),inkName);
-      const tagBar=center?el.createDiv({cls:'pb-tags-filter'}):null;
+      const colors=Object.keys(inkNames).filter(c=>rows.some(r=>r.color===c));
+      const colorSelect=select('color','全部颜色',colors,inkName);
+      // Both layouts use the same native filter. Counts include the other active filters.
+      const entries=new Map();
+      if (center && colorSelect) {
+        const palette=index.createDiv({cls:'pb-center-palette',attr:{role:'group','aria-label':'按批注颜色筛选'}});
+        for (const key of ['',...colors]) {
+          const button=palette.createEl('button',{attr:{type:'button'}});
+          if (key) button.dataset.annotatorInk=key;
+          button.createSpan({text:key?inkName(key):'全部批注'});
+          entries.set(key,{button,number:button.createSpan({cls:'pb-index-count'})});
+          button.onclick=()=>{
+            colorSelect.value=filters.color===key?'':key;
+            colorSelect.onchange();
+          };
+        }
+      }
+      const tagBar=center?index.createDiv({cls:'pb-tags-filter'}):null;
       if (!center) select('tag','全部标签',unique(rows.flatMap(r=>r.tags)),v=>'#'+v);
-      for (const name of problems) el.createDiv({cls:'pb-ann-warning',text:'有批注未能读取，请检查 '+name});
-      const list = el.createDiv({cls:'pb-ann-list'});
+      for (const name of problems) pane.createDiv({cls:'pb-ann-warning',text:'有批注未能读取，请检查 '+name});
+      const list = pane.createDiv({cls:'pb-ann-list'});
       function draw() {
         if (rendered) child.removeChild(rendered);
         rendered = child.addChild(new Component());
@@ -121,33 +152,55 @@ function installPaperAnnotations(plugin) {
           order.setAttribute('aria-pressed',String(!grouped));
         } else mode.setText(grouped?'按原文顺序':'按研究分类');
         const q=filters.query.trim().toLowerCase();
-        const candidates=rows.filter(r=>(!filters.paper||r.pdf===filters.paper)&&
-          (!filters.page||String(r.page)===filters.page)&&(!filters.color||r.color===filters.color)&&
+        const matches=rows.filter(r=>(!filters.paper||r.pdf===filters.paper)&&
+          (!filters.page||String(r.page)===filters.page)&&
           (!filters.tag||r.tags.includes(filters.tag))&&(!q||[r.paper,r.quote,r.text,inkName(r.color),...r.tags].join(' ').toLowerCase().includes(q)));
-        const visible=center?pbFilterTags(tagBar,tagState,rows,candidates,draw,rendered):candidates;
+        const candidates=filters.color?matches.filter(r=>r.color===filters.color):matches;
+        const visible=center?pbFilterTags(tagBar,tagState,rows,candidates,draw,rendered,true):candidates;
+        if (entries.size) {
+          const totals=new Map();
+          const selected=[...tagState.selected];
+          for (const row of matches) {
+            if (!selected.every(t=>row.tags.includes(t))) continue;
+            for (const key of ['',row.color]) totals.set(key,(totals.get(key)||0)+1);
+          }
+          for (const [key,{button,number}] of entries) {
+            const n=totals.get(key)||0;
+            number.setText(String(n));
+            button.disabled=!!key && !n && filters.color!==key;
+            button.setAttribute('aria-pressed',String(filters.color===key));
+          }
+        }
         const total=visible.length===rows.length?rows.length:visible.length+' / '+rows.length;
         const noted=visible.filter(r=>r.text).length;
         count.setText((center?unique(visible.map(r=>r.pdf)).length+' 篇论文 · ':'')+total+' 条批注'+
           (center && noted===visible.length?'':' · '+noted+' 条有笔记'));
         if (!visible.length) list.createDiv({cls:'pb-ann-empty',text:rows.length?'没有符合条件的批注。':'在 PDF 中添加批注后，这里会自动显示摘录和笔记。'});
+        const singlePaper=center && visible.length && visible.every(r=>r.pdf===visible[0].pdf);
+        if (singlePaper) list.createDiv({cls:'pb-ann-source',text:visible[0].paper});
         for (const color of grouped?Object.keys(inkNames):[null]) {
           const section=color?visible.filter(r=>r.color===color):visible;
           if (!section.length) continue;
-          if (color) {
+          const compact=center && visible.length===1;
+          if (color && !compact) {
             const heading=list.createEl('h4',{cls:'pb-ann-group',text:inkName(color)+(center?'':' · '+section.length)});
             if (center) heading.createSpan({cls:'pb-center-number',text:String(section.length)});
             heading.dataset.annotatorInk=color;
           }
+          let previousPdf;
           for (const row of section) {
+            if (center && !singlePaper && previousPdf!==row.pdf)
+              list.createDiv({cls:'pb-ann-source',text:row.paper});
+            previousPdf=row.pdf;
             const card=list.createDiv({cls:'pb-ann-card'});
             card.dataset.annotatorInk=row.color;
             const head=card.createDiv({cls:'pb-ann-head'});
-            if (center) head.createSpan({cls:'pb-ann-source',text:row.paper});
             const meta=[row.page?'第 '+row.page+' 页':'全文',row.label];
-            if (!center || !grouped) meta.push(inkName(row.color));
+            if (!center || !grouped || compact) meta.push(inkName(row.color));
             head.createSpan({text:meta.join(' · ')});
-            for (const tag of row.tags) head.createSpan({text:'#'+tag});
+            for (const tag of row.tags) head.createSpan({cls:'pb-ann-tag',text:'#'+tag});
             const link=head.createEl('a',{text:'查看原文 ↗',cls:'internal-link',attr:{href:'#'}});
+            if (center) link.setAttribute('aria-label','查看原文 · '+row.paper+' · '+meta[0]);
             link.onclick=event=>{
               event.preventDefault();
               event.stopPropagation();

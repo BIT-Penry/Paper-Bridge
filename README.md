@@ -74,11 +74,11 @@ To open the **annotation center**, press `⌘+P` (macOS) or `Ctrl+P` (Windows/Li
 
 Click the highlighter icon in the left ribbon or run **打开论文批注中心** (Open annotation center) from the command palette. The first time you open it, Paper Bridge creates `论文批注中心.md` in the vault root. You can also open that note directly in Reading view.
 
-The sidebar filters one PDF. The center searches across the vault. Switch between **研究分类** (group by category) and **原文顺序** (source order) without losing your search or selected tags.
+The PDF sidebar filters one paper. In the annotation center, use the colored bookmarks and tags on the left to filter across the vault. In narrow panes, choose a color from the dropdown above the results. Switch between **研究分类** (group by category) and **原文顺序** (source order) without losing your search or selected tags.
 
 In this example, **消融实验** narrows six annotations to two. Adding **待验证** leaves just the one carrying **both tags**. Click **查看原文 ↗** to return to the marked sentence.
 
-![Filtering six annotations across three papers by two tags, then jumping to the matching passage in the PDF](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/filter-annotations.gif)
+![Selecting two tags in the left column of the annotation center to narrow six annotations to one and return to the PDF](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/filter-annotations.gif)
 
 Color and text filters stay active when you select **全部标签** to clear the tag filter. For an older paper note, run **为当前论文添加批注预览** to add its annotation preview.
 
