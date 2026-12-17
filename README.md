@@ -2,7 +2,7 @@
 
 Paste an arXiv link, an IEEE Xplore link, or a DOI into Obsidian to create a reading note. Paper Bridge saves the abstract, PDF, and main figure when available. Highlight passages in the PDF, write Markdown notes, and find them again across papers by tag or color. Basic imports and local PDF annotations work without an API key.
 
-[Annotate a PDF](#annotate-a-pdf) · [Find a passage across papers](#find-a-passage-across-papers)
+[Annotate a PDF](#annotate-a-pdf) · [Keyboard shortcuts](#keyboard-shortcuts) · [Find a passage across papers](#find-a-passage-across-papers)
 
 [中文使用说明](https://github.com/BIT-Penry/Paper-Bridge/blob/main/README.zh-CN.md) · [Release notes](https://github.com/BIT-Penry/Paper-Bridge/releases/latest) · [Report an issue](https://github.com/BIT-Penry/Paper-Bridge/issues)
 
@@ -36,7 +36,39 @@ If you already use standalone Annotator, back up your annotations and disable it
 
 The demos use the Blue Topaz theme with Charter and Kaiti SC. The annotation center follows your vault’s fonts and colors.
 
-With text selected, press **H** to highlight, **U** to underline, or **W** for a wavy underline. By default, annotations for `paper.pdf` are stored together in `paper.pdf.annotations.md` next to the PDF. Keep both files when backing up a paper.
+By default, annotations for `paper.pdf` are stored together in `paper.pdf.annotations.md` next to the PDF. Keep both files when backing up a paper.
+
+## Keyboard shortcuts
+
+Select text in a PDF to bring up the annotation toolbar. Use the default shortcuts below while the toolbar is visible.
+
+| Key | Action |
+| --- | --- |
+| `A` | Open the Markdown note editor for the selection. |
+| `H` | Highlight the text. |
+| `U` | Underline the text. |
+| `W` | Add a wavy underline. |
+| `S` | Cycle through highlight, underline, strikethrough, and wavy underline. |
+| `1`–`6` | Apply the current style immediately in the color listed below. |
+| `Shift+H` | Mark the selection and copy a link to the new annotation. |
+| `Esc` | Dismiss the toolbar. |
+
+**Color keys**
+
+To underline a simulation result in sky blue, press `S` until the toolbar shows an underline, then press `2`.
+
+| Key | Color | Category |
+| --- | --- | --- |
+| `1` | Teal | Core idea (核心观点) |
+| `2` | Sky blue | Simulation experiments (仿真实验) |
+| `3` | Coral red | Real-world experiments (真机实验) |
+| `4` | Purple | Limitations (局限性) |
+| `5` | Deep blue | Technical details (技术细节) |
+| `6` | Green | Research ideas (研究启发) |
+
+In the **note editor**, press `⌘+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) to save. Press `Esc` to close the editor.
+
+To open the **annotation center**, press `⌘+P` (macOS) or `Ctrl+P` (Windows/Linux) and search for **打开论文批注中心** in the command palette.
 
 ## Find a passage across papers
 
