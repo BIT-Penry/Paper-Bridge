@@ -1,6 +1,8 @@
 # Paper Bridge
 
-Turn an arXiv link, an IEEE Xplore link, or a DOI into a reading note in Obsidian. The note opens with the paper's abstract and includes a reading outline you can fill in. When available, Paper Bridge also saves the PDF and the main figure alongside the note. Basic imports work without an API key.
+Paste an arXiv link, an IEEE Xplore link, or a DOI into Obsidian to create a reading note. Paper Bridge saves the abstract, PDF, and main figure when available. Highlight passages in the PDF, write Markdown notes, and find them again across papers by tag or color. Basic imports and local PDF annotations work without an API key.
+
+[Annotate a PDF](#annotate-a-pdf) · [Find a passage across papers](#find-a-passage-across-papers)
 
 [中文使用说明](https://github.com/BIT-Penry/Paper-Bridge/blob/main/README.zh-CN.md) · [Release notes](https://github.com/BIT-Penry/Paper-Bridge/releases/latest) · [Report an issue](https://github.com/BIT-Penry/Paper-Bridge/issues)
 
@@ -20,11 +22,31 @@ For manual installation, download the [plugin ZIP](https://github.com/BIT-Penry/
 
 Each paper gets a folder named by year and title. Author affiliations (`工作单位`) are populated automatically from OpenAlex, Crossref, or arXiv HTML—and optionally from page-1 header/footnotes and Acknowledgments of the local PDF when an AI provider is enabled (existing values are never overwritten). You can also run **为已有论文笔记批量补全工作单位** from the command palette or Settings to backfill older notes in bulk. When available, the PDF is saved as `paper.pdf` and the main figure in `images/`. Importing a recognized DOI or arXiv ID again opens the existing note. Changing the reading depth property preserves what you have written.
 
-## Read and annotate PDFs
+<a id="read-and-annotate-pdfs"></a>
 
-Open a local PDF, select text and press **H** for highlight, **U** for underline, **W** for a wavy underline or **A** for a Markdown note. Use **＋ 续选** to combine separate passages. A sibling `.annotations.md` file stores the annotations. Make a backup before changing readers. Disable standalone Annotator in this vault before enabling the integrated reader. Its settings remain separate.
+## Annotate a PDF
 
-The sidebar shows the current paper. The annotation center collects PDF annotations across the vault. Add tags in the note editor, then select one or more tags to find annotations carrying **all** of them. Color and text filters narrow the results further. Use the command palette to add an annotation preview to an older paper note. The reader interface is in Chinese. Reading and tagging local text-based PDFs works offline. Optional OCR can download recognition assets from the Annotator GitHub releases.
+If you already use standalone Annotator, back up your annotations and disable it in this vault before enabling Paper Bridge. The two plugins keep separate settings.
+
+1. Open a local PDF and select a passage. Click **笔记** or press **A** to write a Markdown note. Use **＋ 续选** first to combine separate passages in one note.
+2. Choose a color, write your comment, and click the tags you want. The example uses **消融实验** (ablation study) and **待验证** (to verify).
+3. Click **保存** to save. Hover over the marked passage to preview your comment, or click its card in the sidebar to expand or collapse it.
+
+![Selecting a PDF passage, writing a Markdown note, adding two tags, and hovering over the saved highlight in Obsidian](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/annotate-pdf.gif)
+
+With text selected, press **H** to highlight, **U** to underline, or **W** for a wavy underline. By default, annotations for `paper.pdf` are stored together in `paper.pdf.annotations.md` next to the PDF. Keep both files when backing up a paper.
+
+## Find a passage across papers
+
+The sidebar filters the current PDF. For the entire vault, run **打开论文批注中心** (Open annotation center) from the command palette. The reader controls are in Chinese.
+
+In this example, **消融实验** narrows six annotations to two. Adding **待验证** leaves just the one carrying **both tags**. Click **查看原文 ↗** to return to the marked sentence.
+
+![Filtering six annotations across three papers by two tags, then jumping to the matching passage in the PDF](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/filter-annotations.gif)
+
+Color and text filters stay active when you select **全部标签** to clear the tag filter. For an older paper note, run **为当前论文添加批注预览** to add its annotation preview.
+
+Reading and tagging text-based local PDFs works offline. Optional OCR can download recognition assets from the Annotator GitHub releases.
 
 ## Use your own Markdown template
 
