@@ -2939,3 +2939,287 @@ body:not(.is-mobile) .annotator-selection-inks [data-pb-key]::before {
   .pb-center .pb-tags-row button { width: auto; padding: 0 .35em; }
   .pb-center .pb-tags-filter .pb-tags-count { margin-inline-start: 0; }
 }
+
+/* Citation popup lives in the PDF window's top layer, outside Markdown content. */
+body .pb-cite {
+  --cite-paper:var(--background-primary,#fcfbf7);
+  --cite-ink:var(--text-normal,#222b30);
+  --cite-sub:color-mix(in srgb,var(--cite-ink) 72%,var(--cite-paper));
+  --cite-line:color-mix(in srgb,var(--cite-ink) 14%,var(--cite-paper));
+  --cite-action:#146f70;
+  box-sizing:border-box; position:fixed; z-index:var(--layer-tooltip,1000);
+  inset:auto; width:min(374px,calc(100vw - 20px)); max-width:none; max-height:65vh;
+  overflow:auto; overscroll-behavior:contain; padding:16px 19px 10px; margin:0;
+  font:400 16px/1.42 "Times New Roman","Songti SC",SimSun,serif;
+  text-align:left; white-space:normal; overflow-wrap:anywhere;
+  color:var(--cite-ink); background:var(--cite-paper); border:1px solid var(--cite-line);
+  border-radius:10px; box-shadow:0 6px 24px #16252a14,0 2px 4px #16252a08;
+}
+body.theme-dark .pb-cite {--cite-paper:var(--background-secondary,#343d4a); --cite-action:#93d4d5;box-shadow:0 8px 24px #0a10182e}
+body .pb-cite :is(.pb-cite-line,.pb-cite-foot,.pb-cite-actions) {display:flex; align-items:center; gap:10px}
+body .pb-cite .pb-cite-line {font-size:14px; line-height:1.2; color:var(--cite-sub)}
+body .pb-cite .pb-cite-number {font-size:16px; font-weight:600; color:var(--cite-action);font-variant-numeric:tabular-nums}
+body .pb-cite .pb-cite-year {white-space:pre; margin-left:-4px; font-variant-numeric:tabular-nums}
+body .pb-cite .pb-cite-author {font-style:italic;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body .pb-cite .pb-cite-title {margin:9px 0 14px; font-size:18px; line-height:1.36; text-wrap:pretty}
+body .pb-cite .pb-cite-name {display:block; font:700 22px/1.21 "Times New Roman","Songti SC",SimSun,serif;color:inherit; margin-bottom:4px}
+body .pb-cite .pb-cite-sub,body .pb-cite .pb-cite-raw {font-size:16px;line-height:1.39;display:block}
+body .pb-cite .pb-cite-foot {border-top:1px solid var(--cite-line); padding-top:8px; justify-content:space-between;flex-wrap:wrap;row-gap:2px}
+body .pb-cite .pb-cite-actions {margin-left:auto;gap:17px}
+body .pb-cite :is(button,a) {
+  appearance:none; display:inline-flex;align-items:center;justify-content:center;min-height:28px;height:auto;
+  font:400 14px/1.45 "Times New Roman","Songti SC",SimSun,serif; text-decoration:none; text-underline-offset:4px;
+  cursor:pointer;color:var(--cite-action);border:none;border-radius:2px;padding:0;margin:0;
+  background:none; box-shadow:none; white-space:nowrap; transition:none;
+}
+body .pb-cite button.pb-cite-page {margin-inline-start:auto;min-height:21px;font-size:13px;color:var(--cite-sub)}
+body .pb-cite .pb-cite-id {color:var(--cite-sub);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body .pb-cite .pb-cite-title:last-child {margin-bottom:6px}
+body .page .annotationLayer .linkAnnotation.pb-cite-current > a:hover {background:transparent;opacity:1}
+body .page .pb-cite-current {background-color:rgba(44,148,149,.15);border-radius:2px}
+body .pb-cite :is(button,a):hover {color:var(--cite-action);box-shadow:none;background:none;text-decoration:underline}
+body .pb-cite :is(button,a):focus-visible {outline:2px solid var(--cite-action); outline-offset:2px}
+body .pb-cite a.pb-cite-link::after {content:none}
+@media (max-width:370px) {
+  body .pb-cite {padding:13px 14px 9px}
+  body .pb-cite .pb-cite-actions {gap:12px}
+}
+
+/* PDF note editor. Keep the phone sheet and the sidebar on their own layouts. */
+.annotator-floating-composer .pb-tag-picker .pb-recent-tags[hidden],
+.annotator-floating-composer .annotator-tag-field .pb-tag-more[hidden] { display: none; }
+
+body .annotator-floating-composer:not([data-side="manual"]) .annotator-native-actions .pb-note-reset {
+  display: none;
+}
+body .annotator-floating-composer:not(.is-sheet) .annotator-floating-head {
+  cursor: grab; user-select: none; touch-action: none; -webkit-app-region: no-drag;
+}
+body .annotator-floating-composer.pb-note-moving .annotator-floating-head { cursor: grabbing; }
+body .annotator-floating-composer .annotator-floating-head button { cursor: pointer; }
+
+@media screen and (forced-colors: none) {
+  body .annotator-floating-composer[role="dialog"]:not(.is-sheet) {
+    --note-paper: var(--bg1, var(--background-primary));
+    --note-ink: var(--tx1, var(--text-normal));
+    --note-muted: var(--tx2, var(--text-muted));
+    --note-accent: var(--ax1, var(--text-accent));
+    --note-rule: color-mix(in srgb, var(--note-ink) 13%, var(--note-paper));
+    --note-wash: color-mix(in srgb, var(--note-accent) 5%, var(--note-paper));
+    --annotator-swatch-ring: var(--note-paper);
+    container: pb-note / inline-size;
+    color: var(--note-ink);
+    background: var(--note-paper);
+    border: 1px solid var(--note-rule);
+    border-radius: 11px;
+    box-shadow: 0 3px 6px rgb(20 30 36 / 5%), 0 10px 32px rgb(20 30 36 / 13%);
+    font-family: var(--font-text);
+    padding: 13px 18px 12px;
+    max-height: 75vh;
+    &:focus-within { border-color: var(--note-rule); }
+    &::before { content: none; }
+    & .annotator-floating-head { gap: 12px; margin: 0 0 12px; }
+    & .annotator-floating-head::after {
+      content: ""; order: -1; position: absolute; left: 42%; width: 18px; height: 12px;
+      pointer-events: none; background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 6px 6px;
+      color: var(--note-muted); opacity: 0;
+    }
+    & .annotator-floating-head:hover::after, &.pb-note-moving .annotator-floating-head::after { opacity: .55; }
+    & .annotator-editor-kind {
+      display: flex; align-items: center; gap: 8px; font: 600 14px/1.5 var(--font-interface);
+      color: var(--note-ink); letter-spacing: .02em;
+    }
+    & .annotator-editor-kind::before {
+      content: ""; width: 10px; height: 14px; background: rgb(var(--annotator-ink));
+      clip-path: polygon(0 0,100% 0,100% 100%,50% 74%,0 100%);
+    }
+    & .annotator-editor-inks { gap: 0; }
+    & button.annotator-ink-swatch {
+      --annotator-swatch-size: 24px;
+      display: grid; place-items: center; background: transparent; box-shadow: none; transform: none;
+    }
+    & button.annotator-ink-swatch::before {
+      content: ""; width: 11px; height: 11px; border-radius: 50%; opacity: .76;
+      background: rgb(var(--annotator-ink));
+    }
+    & button.annotator-ink-swatch:is(.is-current,:hover)::before { opacity: 1; }
+    & button.annotator-ink-swatch.is-current::before {
+      box-shadow: 0 0 0 2px var(--note-paper), 0 0 0 3.5px rgb(var(--annotator-ink));
+    }
+    & .annotator-floating-close { color: var(--note-muted); margin: 0; }
+    & .annotator-floating-close svg { width: 15px; height: 15px; }
+    & .annotator-rich-editor, & .annotator-rich-editor .markdown-source-view.mod-cm6 {
+      font-size: var(--font-ui-medium,15px); color: var(--note-ink); line-height: 1.68;
+    }
+    & .annotator-rich-editor {
+      min-height: min(4.6em, 15vh); flex: 1 1 auto; overscroll-behavior: contain; overflow-anchor: none;
+    }
+    & .annotator-rich-editor .markdown-source-view.mod-cm6 .cm-content { min-height: min(4.6em, 15vh); }
+    & .annotator-tag-field {
+      margin: 12px -8px 0; padding: 5px 10px 0; gap: 5px; min-width: 0;
+      border: 0; background: var(--note-wash); border-radius: 7px 7px 0 0;
+    }
+    & .annotator-tag-field input {
+      font: 400 13px/1.45 var(--font-interface); background: transparent; padding: 0;
+      box-shadow: none; border: 0; color: var(--note-ink);
+    }
+    & .annotator-tag-field input::placeholder, & .annotator-tag-icon { color: var(--note-muted); }
+    & .annotator-tag-field:focus-within .annotator-tag-icon { color: var(--note-accent); }
+    & button.pb-tag-more:not([hidden]) {
+      display: inline-flex; align-items: center; gap: 7px; flex: none;
+      font: 400 12px/1.5 var(--font-interface); color: var(--note-muted);
+      height: 25px; padding: 0 3px; background: transparent; box-shadow: none; cursor: pointer;
+    }
+    & button.pb-tag-more::after {
+      content: ""; width: 5px; height: 5px; margin-top: -3px; transform: rotate(45deg);
+      border: solid currentColor; border-width: 0 1px 1px 0;
+    }
+    & button.pb-tag-more[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 2px; }
+    & button.pb-tag-more:is(:hover,[aria-expanded="true"]) { color: var(--note-accent); }
+    & .pb-tag-picker {
+      max-height: min(164px, 35vh); margin: 0 -8px; padding: 2px 5px 6px; overflow-y: auto;
+      border: 0; background: var(--note-wash); border-radius: 0 0 7px 7px;
+    }
+    & .pb-tag-picker > div { gap: 3px; }
+    & .pb-tag-picker button.annotator-tag {
+      display: inline-flex; align-items: center; padding: 2px 5px; min-height: 24px;
+      color: var(--note-muted); font: 400 12px/1.5 var(--font-interface);
+      background: transparent; border: 0; border-radius: 4px; box-shadow: none;
+    }
+    & .pb-tag-picker button.annotator-tag::before { content: none; }
+    & .pb-tag-picker button.annotator-tag:hover {
+      background: color-mix(in srgb, var(--note-ink) 6%, transparent); color: var(--note-ink);
+    }
+    & .pb-tag-picker button.annotator-tag[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--note-accent) 12%, transparent);
+      color: var(--note-accent); font-weight: 600;
+    }
+    & .pb-tag-picker .pb-recent-tags:not(:empty) {
+      margin-top: 3px; padding: 0; border: 0;
+    }
+    & .annotator-native-actions { margin-top: 13px; gap: 6px; }
+    & .annotator-native-actions button {
+      height: 29px; padding: 0 14px; border-radius: 6px;
+      font: 500 13px/1.4 var(--font-interface); box-shadow: none; cursor: pointer;
+    }
+    & .annotator-native-actions button:not(.mod-cta) {
+      color: var(--note-muted); background: transparent; margin-inline-start: auto;
+    }
+    & .annotator-native-actions button:not(.mod-cta):hover {
+      background: color-mix(in srgb, var(--note-ink) 6%, transparent); color: var(--note-ink);
+    }
+    & .annotator-native-actions button:disabled { cursor: default; }
+    & .annotator-native-actions button.mod-cta { gap: 8px; min-width: 62px; }
+    & .pb-note-key { font: 400 12px/1 system-ui; letter-spacing: .04em; opacity: .88; }
+    & .annotator-native-actions button.pb-note-reset {
+      margin-inline-start: -5px; padding-inline: 5px; color: var(--note-accent); font-size: 12px;
+    }
+    & .annotator-editor-hint { display: none; }
+    & button:focus-visible { outline: 2px solid var(--note-accent); outline-offset: -1px; }
+  }
+  body.theme-dark .annotator-floating-composer[role="dialog"]:not(.is-sheet) {
+    & button.annotator-ink-swatch::before, & .annotator-editor-kind::before {
+      background: color-mix(in srgb, rgb(var(--annotator-ink)) 80%, white);
+    }
+  }
+  @media (max-height: 500px) {
+    body .annotator-floating-composer[role="dialog"]:not(.is-sheet) {
+      padding-block: 9px;
+      max-height: min(max(75vh, 300px), calc(100vh - 20px));
+      & .annotator-rich-editor { min-height: 2.25em; }
+      & .annotator-floating-head { margin-bottom: 7px; }
+      & .annotator-tag-field { padding-top: 4px; margin-top: 6px; }
+      & .annotator-native-actions { margin-top: 7px; }
+    }
+  }
+  @container pb-note (max-width: 365px) {
+    .annotator-floating-composer .pb-note-key, .annotator-floating-composer .annotator-floating-head::after { display: none; }
+    .annotator-floating-composer .annotator-floating-head .annotator-editor-inks { flex-wrap: nowrap; }
+  }
+  @container pb-note (max-width: 250px) {
+    body .annotator-floating-composer[role="dialog"]:not(.is-sheet) .annotator-native-actions button {
+      min-width: 0; padding-inline: 6px;
+    }
+  }
+  @container pb-note (max-width: 270px) {
+    body .annotator-floating-composer[role="dialog"]:not(.is-sheet) .annotator-floating-head {
+      gap: 3px; flex-wrap: wrap;
+    }
+    body .annotator-floating-composer[role="dialog"]:not(.is-sheet) .annotator-editor-inks {
+      order: 2; flex-basis: 100%; justify-content: space-between;
+    }
+  }
+}
+
+/* Transparent edges leave the editor, scrollbar and controls available. */
+.annotator-floating-composer .pb-note-grip {
+  position: absolute; z-index: 2; touch-action: none; user-select: none; -webkit-app-region: no-drag;
+  width: 14px; height: 14px;
+}
+.annotator-floating-composer .pb-note-grip[data-edge*="e"] { right: -1px; }
+.annotator-floating-composer .pb-note-grip[data-edge*="w"] { left: -1px; }
+.annotator-floating-composer .pb-note-grip[data-edge*="s"] { bottom: -1px; }
+.annotator-floating-composer .pb-note-grip[data-edge*="n"] { top: -1px; }
+.annotator-floating-composer .pb-note-grip:is([data-edge="n"],[data-edge="s"]) {
+  left: 13px; right: 13px; height: 7px; width: auto;
+}
+.annotator-floating-composer .pb-note-grip:is([data-edge="w"],[data-edge="e"]) {
+  top: 13px; bottom: 13px; width: 7px; height: auto;
+}
+.annotator-floating-composer .pb-note-grip[data-edge="se"]::after {
+  content: ""; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px;
+  color: var(--text-muted); opacity: .48;
+  background: linear-gradient(135deg,transparent 42%,currentColor 43% 51%,transparent 52% 68%,currentColor 69% 77%,transparent 78%);
+}
+.annotator-floating-composer .pb-note-grip[data-edge="se"]:hover::after {
+  color: var(--text-accent); opacity: 1;
+}
+body .annotator-floating-composer[role="dialog"].pb-note-sized:not(.is-sheet) {
+  /* Explicitly dragging past the automatic limit still works. */
+  min-height: min(var(--pb-note-floor), calc(100vh - 20px));
+  &.pb-note-compact { max-height: min(var(--pb-note-floor), calc(100vh - 20px)); }
+  & .annotator-rich-editor { min-height: min(3.5em, 12vh); }
+  &.pb-note-compact .pb-tag-picker { flex: 0 1 auto; min-height: 32px; }
+}
+
+/* PDF note preview. Only the header and resize handles capture drags. */
+.pb-ann-popover .pb-ann-toolbar {
+  display:flex; gap:3px; align-items:center; flex:none; cursor:grab;
+  user-select:none; touch-action:none;
+}
+.pb-ann-popover .pb-ann-toolbar:active { cursor:grabbing }
+.pb-ann-popover .pb-ann-toolbar .pb-ann-kind { flex:1; min-width:0 }
+body .pb-ann-popover .pb-ann-toolbar button.clickable-icon {
+  --icon-size:15px; width:26px; height:26px; padding:4px; flex:none;
+  color:var(--text-muted); background:transparent; box-shadow:none; border:0; border-radius:6px;
+}
+body .pb-ann-popover .pb-ann-toolbar button:is(:hover,[aria-pressed="true"]) {
+  background:var(--background-modifier-hover); color:var(--text-accent);
+}
+.pb-ann-popover.pb-ann-pinned .pb-ann-more { display:none }
+.pb-ann-popover.pb-ann-pinned .pb-ann-text {
+  flex:1; max-height:none; overflow:auto; overscroll-behavior:contain;
+  user-select:text; -webkit-user-select:text;
+}
+.pb-ann-popover.pb-ann-pinned .pb-ann-text :is(th,td) {
+  min-width:6em; word-break:normal; overflow-wrap:break-word;
+}
+.pb-ann-popover.pb-ann-pinned .pb-ann-text .table-wrapper { overflow-x:auto }
+.pb-ann-popover .pb-ann-grip {
+  position:absolute; z-index:2; touch-action:none; user-select:none;
+}
+.pb-ann-popover .pb-ann-grip:is([data-edge=n],[data-edge=s]) { left:13px; right:13px; height:6px }
+.pb-ann-popover .pb-ann-grip:is([data-edge=e],[data-edge=w]) { top:13px; bottom:13px; width:6px }
+.pb-ann-popover .pb-ann-grip:is([data-edge^=n],[data-edge^=s]):is([data-edge$=w],[data-edge$=e]) { width:14px; height:14px }
+.pb-ann-popover .pb-ann-grip[data-edge^=n] { top:0 }
+.pb-ann-popover .pb-ann-grip[data-edge^=s] { bottom:0 }
+.pb-ann-popover .pb-ann-grip[data-edge$=w] { left:0 }
+.pb-ann-popover .pb-ann-grip[data-edge$=e] { right:0 }
+.pb-ann-popover .pb-ann-grip[data-edge=se]::before {
+  content:""; position:absolute; inset:0 4px 4px 0; opacity:.65;
+  background:linear-gradient(135deg,transparent 46%,var(--text-muted) 46% 55%,transparent 55% 69%,var(--text-muted) 69% 78%,transparent 78%);
+}
+.pb-ann-popover .pb-ann-text .markdown-rendered > :first-child,
+.pb-ann-popover .pb-ann-text .markdown-rendered > .table-wrapper:first-child > table { margin-top:0 }
+.pb-ann-popover .pb-ann-text .markdown-rendered > :last-child,
+.pb-ann-popover .pb-ann-text .markdown-rendered > .table-wrapper:last-child > table { margin-bottom:0 }

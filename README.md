@@ -2,7 +2,9 @@
 
 Paste an arXiv link, an IEEE Xplore link, or a DOI into Obsidian to create a reading note. Paper Bridge saves the abstract, PDF, and main figure when available. Highlight passages in the PDF, write Markdown notes, and find them again across papers by tag or color. Basic imports and local PDF annotations work without an API key.
 
-[Annotate a PDF](#annotate-a-pdf) · [Keyboard shortcuts](#keyboard-shortcuts) · [Find a passage across papers](#find-a-passage-across-papers)
+**New in 0.3.0** · Pin a note from the methods section while you read the results. Hover over a linked citation to check the reference without leaving the page.
+
+[Annotate a PDF](#annotate-a-pdf) · [Pin a note](#pin-a-note) · [Keyboard shortcuts](#keyboard-shortcuts) · [Find a passage across papers](#find-a-passage-across-papers) · [Table layout](#table-layout)
 
 [中文使用说明](https://github.com/BIT-Penry/Paper-Bridge/blob/main/README.zh-CN.md) · [Release notes](https://github.com/BIT-Penry/Paper-Bridge/releases/latest) · [Report an issue](https://github.com/BIT-Penry/Paper-Bridge/issues)
 
@@ -32,9 +34,22 @@ If you already use standalone Annotator, back up your annotations and disable it
 2. Choose a color, write your comment, and click the tags you want. The example uses **消融实验** (ablation study) and **待验证** (to verify).
 3. Click **保存** to save. Hover over the marked passage to preview your comment, or click its card in the sidebar to expand or collapse it.
 
-![Selecting a PDF passage, writing a Markdown note, adding two tags, and hovering over the saved highlight in Obsidian](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/annotate-pdf.gif)
+If the editor covers a sentence, drag the title bar out of the way. The editor grows as you type and scrolls internally for long notes. Drag an edge or corner to resize it. **回到批注旁** restores the default size and position. Common tags are always visible. Expand **推荐标签** for suggestions.
 
-The demos use the Blue Topaz theme with Charter and Kaiti SC. The annotation center follows your vault’s fonts and colors.
+![Writing a note, widening the editor, choosing two tags and saving](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/annotate-pdf.gif)
+
+## Pin a note
+
+To check the method while reading the results, hover over the highlight and click the pin in the upper right. The note stays in place as you scroll through the PDF or click elsewhere.
+
+- Drag the title bar to move the preview. Drag an edge or corner to resize it. Either action also pins the preview.
+- Click the pin again to return to hover mode. Use the close button or press `Esc` to dismiss the preview.
+
+![Pinning a note, moving and resizing it, then scrolling the paper underneath](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/pinned-note.gif)
+
+**Check a reference.** Hover over a linked citation number in a PDF to preview a uniquely matched bibliography entry. Clicking the number still follows the PDF link. When Paper Bridge recognizes a supported DOI or arXiv ID, you can view the source, open an existing note, or bring up the import dialog. Hovering resolves references locally.
+
+The demos use the plugin components with sample content and the Minimal theme in an offline preview. The plugin follows your vault’s fonts and colors.
 
 By default, annotations for `paper.pdf` are stored together in `paper.pdf.annotations.md` next to the PDF. Keep both files when backing up a paper.
 
@@ -55,16 +70,18 @@ Select text in a PDF to bring up the annotation toolbar. Use the default shortcu
 
 **Color keys**
 
-To underline a simulation result in sky blue, press `S` until the toolbar shows an underline, then press `2`.
+To underline an experiment in sky blue, press `S` until the toolbar shows an underline, then press `4`. Use the tags **仿真实验** (simulation) and **真机实验** (real-world experiment) individually or together.
 
 | Key | Color | Category |
 | --- | --- | --- |
-| `1` | Teal | Core idea (核心观点) |
-| `2` | Sky blue | Simulation experiments (仿真实验) |
-| `3` | Coral red | Real-world experiments (真机实验) |
-| `4` | Purple | Limitations (局限性) |
-| `5` | Deep blue | Technical details (技术细节) |
+| `1` | Coral red | Research background (研究现状) |
+| `2` | Teal | Core idea (核心观点) |
+| `3` | Deep blue | Technical details (技术细节) |
+| `4` | Sky blue | Experiments (实验) |
+| `5` | Purple | Limitations (局限性) |
 | `6` | Green | Research ideas (研究启发) |
+
+**Upgrading from 0.2.x.** Existing colors, quotes, comments and tags stay intact. Sky blue, formerly simulation, now means experiments. Coral red, formerly real-world experiments, now means research background. To keep the old distinction, tag earlier experiments and change real-world highlights to sky blue. The update makes no automatic edits to annotation files.
 
 In the **note editor**, press `⌘+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) to save. Press `Esc` to close the editor.
 
@@ -83,6 +100,14 @@ In this example, **消融实验** narrows six annotations to two. Adding **待�
 Color and text filters stay active when you select **全部标签** to clear the tag filter. For an older paper note, run **为当前论文添加批注预览** to add its annotation preview.
 
 Reading and tagging text-based local PDFs works offline. Optional OCR can download recognition assets from the Annotator GitHub releases.
+
+## Table layout
+
+[Download the optional Table Layout plugin 0.1.0](https://github.com/BIT-Penry/Paper-Bridge/releases/download/0.3.0/research-table-layout-0.1.0.zip). Unzip it, copy the `research-table-layout` folder into your vault’s `.obsidian/plugins/` directory, reopen Obsidian and enable **表格排版** separately.
+
+- In Markdown Live Preview, Reading view or the annotation editor, drag a border to set column width or row height. Double-click a border to fit a column to its contents or reset a row to automatic height.
+- Right-click a cell to align a cell, selection, row, column or table. The nine positions combine horizontal and vertical alignment. Use `Shift` + right-click for the original menu.
+- Layouts are stored in the companion’s vault-local settings. The Markdown stays unchanged. Include the plugin data when moving layouts between devices.
 
 ## Use your own Markdown template
 

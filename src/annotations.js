@@ -4,7 +4,8 @@ function withAnnotationPreview(text) {
   return text.trimEnd() + '\n\n## 精读批注\n\n```paper-annotations\n```\n';
 }
 
-const inkNames = {yellow:'核心观点',orange:'仿真实验',pink:'真机实验',purple:'局限性',blue:'技术细节',green:'研究启发'};
+// Insertion order sets the toolbar, number keys and annotation groups.
+const inkNames = {pink:'研究现状',yellow:'核心观点',blue:'技术细节',orange:'实验',purple:'局限性',green:'研究启发'};
 const markNames = {underline:'下划线',squiggly:'波浪线','strike-out':'删除线'};
 function annotationRows(parsed, source) {
   // Prefer the display quote. The PDF selector can join words across line breaks.
@@ -33,6 +34,241 @@ function annotationRows(parsed, source) {
     if (parent) { row.page ||= parent.page; row.pos = parent.pos; }
   }
   return rows.sort((a,b)=>a.page-b.page || a.pos-b.pos);
+}
+
+// Local bibliography preview. Read the existing Annotator index, never rewrite PDF links.
+function pbCiteDetails(entry, proposal) {
+  const text = entry.text.trim();
+  // Join only common word endings split at an actual line break.
+  function joinWords(value) {
+    const start = entry.text.indexOf(value);
+    if (start < 0) return value;
+    return value.replace(/-(?=(?:tion|tions|ment|ments|ing|ity|ities|ly|ness|ization|able|ance|ence|ation|ative)\b)/g,
+      (dash, offset) => entry.breaks?.includes(start+offset+1) ? '' : dash);
+  }
+  let title = proposal.title?.trim() || '';
+  if (!title || /(?:, et al|,\s*[A-Z])\.?$/i.test(title)) {
+    // The author list sometimes spans several lines and gets mistaken for a title.
+    const afterAuthors = text.match(/(?:\bet al|,\s+and\s+[^,]{2,48})\.\s+([^:]{2,35}:\s+.+?)\.\s+(?:In |arXiv|IEEE|Proc|Advances|Robotics:)/);
+    title = afterAuthors?.[1] || '';
+  }
+  const arxiv = text.match(/\barxiv(?:\s*:\s*|\.org\/(?:abs|pdf)\/)(\d{4}\.\d{4,5}(?:v\d+)?)\b/i)?.[1];
+  const doi = !proposal.doiCut && /^10\.\d{4,9}\/[^\s<>"]+$/i.test(proposal.doi||'') ? proposal.doi : '';
+  const authors = (proposal.authors||[]).filter(Boolean);
+  const by = authors.length>2 || /\bet al\./i.test(text) ? (authors[0] ? authors[0]+' et al.' : '') : authors.join(' & ');
+  return {title:joinWords(title), by:title?by:'', year:proposal.year||entry.years?.[0]||'',
+    id:arxiv||doi, label:arxiv?'arXiv:'+arxiv:doi?'DOI '+doi:'', raw:joinWords(entry.text).trim(),
+    number:entry.label, page:entry.page, x:entry.x, top:entry.y+entry.h};
+}
+
+function pbCiteCard(doc, info, actions) {
+  const card=doc.createElement('section');
+  card.className='pb-cite';
+  card.setAttribute('role','group');
+  card.setAttribute('aria-label','文献预览');
+  function child(parent,tag,cls,text) {
+    const el=doc.createElement(tag);
+    el.className=cls;
+    if(text)el.textContent=text;
+    parent.appendChild(el);
+    return el;
+  }
+  const line=child(card,'div','pb-cite-line');
+  child(line,'span','pb-cite-number',info.number?'['+info.number+']':'文献');
+  if(info.by)child(line,'span','pb-cite-author',info.by);
+  if(info.year)child(line,'span','pb-cite-year',(info.by?'·  ':'')+info.year);
+  const page=child(line,'button','pb-cite-page','第 '+info.page+' 页');
+  page.type='button';
+  page.title='在这篇 PDF 中定位参考文献';
+  page.onclick=actions.jump;
+  const title=child(card,'div','pb-cite-title');
+  const split=info.title?.match(/^([^:：]{2,26})[:：]\s*(.+)$/);
+  if(split){
+    child(title,'strong','pb-cite-name',split[1]);
+    child(title,'span','pb-cite-sub',split[2]);
+  }else title.textContent=info.title || info.raw;
+  if(!info.title)title.classList.add('pb-cite-raw');
+  if(!actions.url && !actions.primary)return card;
+  const base=child(card,'div','pb-cite-foot');
+  if(info.label)child(base,'span','pb-cite-id',info.label);
+  const controls=child(base,'div','pb-cite-actions');
+  if(actions.url) {
+    const link=child(controls,'a','pb-cite-link','查看原文');
+    link.href=actions.url;
+    link.title=info.label;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+  }
+  if(actions.primary) {
+    const primary=child(controls,'button','pb-cite-primary',actions.label);
+    primary.type='button';
+    primary.onclick=actions.primary;
+  }
+  return card;
+}
+
+// Match the actual PDF link to a single reference, including grouped markers such as [9, 10].
+function pbCiteEntry(view, rect) {
+  const [x0,y0,x1,y1]=rect;
+  const hits=new Set();
+  for(const row of view?.citations?.rows || []) {
+    if(row.kind!=='work'||row.entries?.length!==1)continue;
+    const entry=view.lists?.[row.list]?.read?.entries?.[row.entries[0]];
+    if(!entry?.text)continue;
+    const same=row.places?.some(p=>p.rects?.some(([l,b,r,t])=>{
+      const x=(l+r)/2,y=(t+b)/2;
+      return x>=x0-.5 && x<=x1+.5 && y>=y0-1 && y<=y1+1;
+    }));
+    if(same)hits.add(entry);
+  }
+  return hits.size===1?[...hits][0]:null;
+}
+
+function installCitationPreview(plugin, doc, getReader, dismissNote) {
+  const win=doc.defaultView;
+  const cache=new WeakMap();
+  let current=null,panel=null,showTimer,hideTimer,version=0;
+  const on=(node,name,fn)=>plugin.registerDomEvent(node,name,fn,true);
+  function close(){
+    ++version;
+    clearTimeout(showTimer);clearTimeout(hideTimer);
+    hideTimer=null;
+    const old=panel;
+    current?.classList.remove('pb-cite-current');
+    current=panel=null;
+    old?.remove();
+  }
+  function leave(){
+    if(!panel)return close();
+    if(!hideTimer)hideTimer=setTimeout(close,190);
+  }
+  function linkAt(node) {
+    const link=node?.closest?.('.linkAnnotation, .annotationLayer a.internalLink');
+    if(!link || !link.closest('.page[data-page-number]'))return null;
+    const anchor=link.matches('a')?link:link.querySelector('a');
+    if(!anchor)return null;
+    const internal=link.hasAttribute('data-internal-link') || anchor.matches('.internalLink');
+    if(!internal && /^(?:https?:|mailto:|tel:)/i.test(anchor.getAttribute('href')||''))return null;
+    return link.closest('.linkAnnotation')||link;
+  }
+  async function coordinates(host,page,link,n) {
+    // The link bounds and PDF coordinates have different origins, scale and rotation.
+    let v=host.view.viewer?.child?.pdfViewer?.pdfViewer?.getPageView?.(n-1)?.viewport;
+    if(!v?.convertToPdfPoint) v=(await host.document.getPage(n)).getViewport({scale:1});
+    const l=link.getBoundingClientRect(), box=page.getBoundingClientRect();
+    const w=page.clientWidth,h=page.clientHeight;
+    if(!w||!h||!l.width||!l.height)return null;
+    const convert=(x,y)=>v.convertToPdfPoint(
+      (x-box.left-page.clientLeft)*v.width/w, (y-box.top-page.clientTop)*v.height/h);
+    const [x,y]=convert(l.left,l.top),[a,b]=convert(l.right,l.bottom);
+    return [Math.min(x,a),Math.min(y,b),Math.max(x,a),Math.max(y,b)];
+  }
+  function show(link,host,info) {
+    const box=link.getBoundingClientRect();
+    const w=doc.documentElement.clientWidth,h=doc.documentElement.clientHeight;
+    if(!box.width||!box.height||box.bottom<0||box.top>h||box.right<0||box.left>w)return close();
+    dismissNote();
+    const jump=()=>{close();host.goTo(info.page,info.top,info.x)};
+    const actions={jump};
+    if(info.id) {
+      let source;
+      try { source=core.parseInput(info.id); } catch { /* Only known identifiers get external actions. */ }
+      if(source) {
+        const existing=plugin.findExisting(source);
+        actions.url=source.url;
+        actions.label=existing?'打开笔记':'导入论文';
+        actions.primary=()=>{
+          close();
+          if(existing)return plugin.open(existing);
+          const modal=new ImportModal(plugin);
+          modal.open();
+          modal.source.value=info.id;
+          modal.source.oninput?.();
+        };
+      }
+    }
+    const card=pbCiteCard(doc,info,actions);
+    panel=card;
+    link.classList.add('pb-cite-current');
+    if(card.showPopover)card.setAttribute('popover','manual');
+    doc.body.appendChild(card);
+    if(card.showPopover)card.showPopover();
+    const above=box.top-18,below=h-box.bottom-18;
+    const up=above>=card.offsetHeight || above>below;
+    card.style.maxHeight=Math.max(60,Math.min(h-20,up?above:below))+'px';
+    const left=(box.left+box.right-card.offsetWidth)/2;
+    card.style.left=Math.max(10,Math.min(left,w-card.offsetWidth-10))+'px';
+    card.style.top=Math.max(8,up?box.top-card.offsetHeight-9:box.bottom+9)+'px';
+  }
+  async function read(link,id) {
+    const reader=getReader();
+    const page=link.closest('.page[data-page-number]');
+    const n=Number(page?.dataset.pageNumber);
+    const binding=Array.from(reader?.bindings?.values()||[]).find(b=>b.host.view?.contentEl?.contains(link));
+    const host=binding?.host;
+    if(!n||!host?.textRead||!host.citations||!reader.citeLogic)return;
+    const pdf=host.document, index=host.citations(reader.citeLogic);
+    if(!index)return;
+    const live=()=>version===id && current===link && link.isConnected && !host.disposed
+      && pdf===host.document && getReader()===reader;
+    const rect=await coordinates(host,page,link,n);
+    if(!rect||!live())return;
+    const view=await index.page(n);
+    if(!live())return;
+    const entry=pbCiteEntry(view,rect);
+    if(!entry)return;
+    if(!cache.has(entry)){
+      const proposal=await reader.logic.call('citeProposal',entry.text,entry.breaks);
+      cache.set(entry,pbCiteDetails(entry,proposal));
+    }
+    if(live())show(link,host,cache.get(entry));
+  }
+  function visit(link){
+    clearTimeout(hideTimer);hideTimer=null;
+    if(link===current)return;
+    const delay=panel?45:300;
+    close();
+    current=link;
+    const id=version;
+    showTimer=setTimeout(()=>read(link,id).catch(error=>{
+      if(id===version){close();console.warn('Paper Bridge citation preview',error)}
+    }),delay);
+  }
+  function over(e){
+    if(e.pointerType==='touch'||e.buttons)return;
+    if(panel?.contains(e.target)){clearTimeout(hideTimer);hideTimer=null;return}
+    const link=linkAt(e.target);
+    if(link)visit(link);
+    else if(current)leave();
+  }
+  on(win,'pointerover',over);
+  on(win,'focusin',e=>{if(panel?.contains(e.target)||e.target.matches?.(':focus-visible'))over(e)});
+  on(win,'pointerout',e=>{
+    if(!current)return;
+    if(!e.relatedTarget)return close();
+    if(!panel?.contains(e.relatedTarget)&&!current.contains(e.relatedTarget))leave();
+  });
+  on(win,'focusout',e=>{if(current&&!panel?.contains(e.relatedTarget)&&!current.contains(e.relatedTarget))leave()});
+  on(doc,'keydown',e=>{
+    if(!current)return;
+    if(e.key==='Escape'){
+      if(panel?.contains(e.target))current.querySelector('a')?.focus({preventScroll:true});
+      close();
+    }
+    else if(e.key==='Tab'&&!e.shiftKey&&panel&&current.contains(e.target)){
+      e.preventDefault();panel.querySelector('button')?.focus();
+    }
+  });
+  on(doc,'pointerdown',e=>{if(current&&!panel?.contains(e.target))close()});
+  on(doc,'scroll',e=>{
+    if(!current||!e.target.contains?.(current))return;
+    // The browser can finish scrolling the target into view after pointerover/focusin.
+    if(!panel && current.matches(':hover,:focus-within'))return;
+    close();
+  });
+  on(win,'resize',close);on(win,'blur',e=>{if(e.target===win)close()});
+  plugin.register(close);
+  return node=>panel && (panel.contains(node) || current.contains(node));
 }
 
 function installPaperAnnotations(plugin) {
@@ -303,11 +539,18 @@ function installPaperAnnotations(plugin) {
 
   const selector='.annotator-native-mark.has-note';
   let timer, popup, owner, target, leaveTimer, anchorX;
+  // A pinned note belongs to the window, even if PDF.js recycles the highlighted page.
+  let pinned=false, cancelDrag;
+  function dismiss() { if (!pinned) close(); }
   function leave() {
+    if (pinned) return;
     if (!popup) return close();
     if (!leaveTimer) leaveTimer=setTimeout(close,180);
   }
   function close() {
+    cancelDrag?.();
+    cancelDrag=null;
+    pinned=false;
     clearTimeout(timer);
     clearTimeout(leaveTimer);
     leaveTimer=null;
@@ -317,29 +560,125 @@ function installPaperAnnotations(plugin) {
     if (owner) plugin.removeChild(owner);
     popup=owner=null;
   }
+  const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+  function fit({left,top,width,height}) {
+    const {clientWidth:w,clientHeight:h}=doc.documentElement;
+    width=clamp(width,280,w-16);
+    height=clamp(height,120,h-16);
+    Object.assign(popup.style,{
+      width:width+'px',height:height+'px',maxHeight:'none',
+      left:clamp(left,8,w-width-8)+'px',top:clamp(top,8,h-height-8)+'px'
+    });
+  }
   function preview(mark) {
     if (target!==mark || !mark.isConnected) return close();
-    const box=mark.getBoundingClientRect();
+
     const el=doc.body.createDiv({cls:'pb-ann-popover',attr:{role:'group','aria-label':'批注预览'}});
     popup=el;
     el.dataset.annotatorInk=mark.dataset.annotatorInk || 'yellow';
     const page=mark.closest('.page')?.dataset.pageNumber;
-    el.createDiv({cls:'pb-ann-kind',text:inkName(el.dataset.annotatorInk)+(page?' · 第 '+page+' 页':'')});
+    const bar=el.createDiv({cls:'pb-ann-toolbar'});
+    bar.createDiv({cls:'pb-ann-kind',text:inkName(el.dataset.annotatorInk)+(page?' · 第 '+page+' 页':'')});
+    const pin=bar.createEl('button',{cls:'clickable-icon pb-ann-pin',attr:{type:'button'}});
+    const exit=bar.createEl('button',{cls:'clickable-icon',attr:{type:'button','aria-label':'关闭预览',title:'关闭预览'}});
+    setIcon(exit,'x');
+    exit.onclick=close;
     const body=el.createDiv({cls:'pb-ann-text'});
     const more=el.createEl('button',{cls:'pb-ann-more',text:'查看完整笔记',attr:{type:'button'}});
     more.hidden=true;
     const place=()=>{
+      if (pinned) return;
+      const box=mark.getBoundingClientRect();
       const viewport=doc.documentElement.clientHeight;
       const above=box.top-18, below=viewport-box.bottom-18;
-      // Keep the popover on the roomier side through Markdown rendering and expansion.
-      const up=above>=below;
-      const room=Math.max(80,up?above:below);
       const full=el.classList.contains('pb-ann-full');
+      // Markdown tables can be much taller than the initial plain-text fallback.
+      el.style.maxHeight=viewport*(full ? .65 : .38)+'px';
+      if (!full) more.hidden=body.scrollHeight<=body.clientHeight+1;
+      const up=above>=el.offsetHeight || above>below;
+      const room=Math.max(80,up?above:below);
       el.style.maxHeight=Math.min(room,viewport*(full ? .65 : .38))+'px';
       if (!full) more.hidden=body.scrollHeight<=body.clientHeight+1;
       el.style.left=Math.max(8,Math.min((anchorX??box.left)-32,doc.documentElement.clientWidth-el.offsetWidth-12))+'px';
       el.style.top=Math.max(8,Math.min(up?box.top-el.offsetHeight-10:box.bottom+10,viewport-el.offsetHeight-8))+'px';
     };
+    function updatePin() {
+      el.classList.toggle('pb-ann-pinned',pinned);
+      pin.title=pinned?'取消固定':'固定预览';
+      pin.setAttribute('aria-label',pin.title);
+      pin.setAttribute('aria-pressed',String(pinned));
+      setIcon(pin,pinned?'pin-off':'pin');
+      bar.title=pinned?'拖动移动预览':'拖动即可固定并移动预览';
+    }
+    function dock(rect,expand) {
+      clearTimeout(leaveTimer);
+      leaveTimer=null;
+      pinned=true;
+      updatePin();
+      if (!expand) return fit(rect);
+      // Give tables extra space. Keep short notes compact and scroll long ones.
+      const width=Math.min(Math.max(rect.width,560),doc.documentElement.clientWidth-16);
+      el.style.width=width+'px';
+      const height=Math.min(doc.documentElement.clientHeight*.65,
+        el.offsetHeight-body.clientHeight+body.scrollHeight+2);
+      fit({left:rect.right-width,top:rect.top,width,height});
+    }
+    updatePin();
+    pin.onclick=()=>{
+      if (!pinned) return dock(el.getBoundingClientRect(),true);
+      const box=mark.getBoundingClientRect();
+      if (!mark.isConnected || !box.width || box.bottom<0 || box.top>win.innerHeight) return close();
+      pinned=false;
+      updatePin();
+      el.style.width=el.style.height='';
+      place();
+      if (!el.matches(':hover') && !mark.matches(':hover')) leave();
+    };
+
+    // Capture only on the title strip and edges. The note remains selectable.
+    function grip(handle,edge) {
+      handle.onpointerdown=e=>{
+        if (e.button!==0 || !e.isPrimary || e.target.closest('button')) return;
+        e.preventDefault();
+        const r=el.getBoundingClientRect();
+        handle.setPointerCapture(e.pointerId);
+        // Apply the release position even when the last pointermove was coalesced.
+        cancelDrag?.();
+        const control=new win.AbortController();
+        const end=()=>{control.abort(); cancelDrag=null;};
+        const move=m=>{
+          if (m.pointerId!==e.pointerId || popup!==el) return;
+          const dx=m.clientX-e.clientX,dy=m.clientY-e.clientY;
+          if (!pinned) {
+            if (Math.abs(dx)+Math.abs(dy)<3) return;
+            dock(r,false);
+          }
+          if (!edge) return fit({left:r.left+dx,top:r.top+dy,width:r.width,height:r.height});
+          const left=edge.includes('w')?clamp(r.left+dx,8,r.right-280):r.left;
+          const top=edge.includes('n')?clamp(r.top+dy,8,r.bottom-120):r.top;
+          const right=edge.includes('e')?clamp(r.right+dx,left+280,win.innerWidth-8):r.right;
+          const bottom=edge.includes('s')?clamp(r.bottom+dy,top+120,win.innerHeight-8):r.bottom;
+          fit({left,top,width:right-left,height:bottom-top});
+        };
+        const opts={capture:true,signal:control.signal};
+        win.addEventListener('pointermove',move,opts);
+        win.addEventListener('pointerup',m=>{
+          if (m.pointerId!==e.pointerId) return;
+          end();
+          move(m);
+        },opts);
+        win.addEventListener('pointercancel',end,opts);
+        win.addEventListener('blur',end,{signal:control.signal});
+        handle.addEventListener('lostpointercapture',end,opts);
+        cancelDrag=end;
+      };
+    }
+    grip(bar,'');
+    for (const edge of ['n','s','e','w','ne','nw','se','sw']) {
+      const handle=el.createDiv({cls:'pb-ann-grip',attr:{'data-edge':edge,'aria-hidden':'true'}});
+      handle.style.cursor=edge+'-resize';
+      grip(handle,edge);
+    }
     // Annotator puts the plain-text note on every line. Show it while Markdown loads.
     body.setText(mark.getAttribute('aria-label') || '');
     more.onclick=()=>{
@@ -369,6 +708,7 @@ function installPaperAnnotations(plugin) {
     });
   }
   function schedule(mark) {
+    if (pinned) return;
     if (!mark) return target && leave();
     clearTimeout(leaveTimer);
     leaveTimer=null;
@@ -379,8 +719,9 @@ function installPaperAnnotations(plugin) {
     timer=setTimeout(()=>preview(mark),240);
   }
   function hover(event) {
-    if (event.pointerType==='touch' || event.buttons) return;
+    if (pinned || event.pointerType==='touch' || event.buttons) return;
     const node=event.composedPath()[0];
+    if (citationActive(node)) return schedule(null);
     if (popup?.contains(node)) return schedule(target);
     if (!popup) anchorX=event.clientX;
     const page=node.closest?.('.page[data-page-number]');
@@ -399,7 +740,7 @@ function installPaperAnnotations(plugin) {
   plugin.registerDomEvent(win,'pointerover',hover,true);
   plugin.registerDomEvent(win,'mousemove',hover,true);
   plugin.registerDomEvent(win,'pointerout',e=>{
-    if (!target) return;
+    if (pinned || !target) return;
     if (!e.relatedTarget) return close();
     if (popup?.contains(e.relatedTarget)) return;
     if (!target.closest('.page')?.contains(e.relatedTarget)) leave();
@@ -409,13 +750,18 @@ function installPaperAnnotations(plugin) {
   },true);
   plugin.registerDomEvent(win,'focusout',e=>{
     if (!target || (e.target!==target && !popup?.contains(e.target))) return;
-    if (e.relatedTarget!==target && !popup?.contains(e.relatedTarget)) close();
+    if (e.relatedTarget!==target && !popup?.contains(e.relatedTarget)) dismiss();
   },true);
-  plugin.registerDomEvent(win,'blur',close);
+  plugin.registerDomEvent(win,'blur',dismiss);
+  plugin.registerDomEvent(win,'resize',()=>{
+    if (pinned) fit(popup.getBoundingClientRect());
+    else close();
+  });
   plugin.registerDomEvent(doc,'scroll',e=>{
-    if (target && e.target.contains?.(target)) close();
+    if (target && e.target.contains?.(target)) dismiss();
   },true);
-  plugin.registerDomEvent(doc,'pointerdown',e=>{if(!popup?.contains(e.target)) close();},true);
+  plugin.registerDomEvent(doc,'pointerdown',e=>{if(!popup?.contains(e.target)) dismiss();},true);
   plugin.registerDomEvent(doc,'keydown',e=>{if(e.key==='Escape')close();});
   plugin.register(close);
+  const citationActive=installCitationPreview(plugin,doc,()=>reader,dismiss);
 }

@@ -31,7 +31,7 @@ reader=once(reader,'if(!he||this.query)return;let ne=!this.collapsedThreads', 'i
 reader=once(reader,'if(!this.query&&!this.collapsedThreads.has(X.id))', 'if(!this.query&&!pbFiltered&&!this.collapsedThreads.has(X.id))');
 reader=once(reader,'this.notedOnly?"filtered":this.tab', 'this.notedOnly||pbFiltered?"filtered":this.tab');
 // Both editors use the same picker and keep the existing draft/save pipeline.
-reader=once(reader,'var uf=class e{',read('reader/quick-tags.js')+'\nvar uf=class e{');
+reader=once(reader,'var uf=class e{',read('reader/quick-tags.js')+'\n'+read('reader/floating-note.js')+'\nvar uf=class e{');
 function replaceTagBlock(start,end,replacement) {
   const i=reader.indexOf(start), j=reader.indexOf(end,i);
   if (i<0 || j<=i || j-i>1000) throw Error('Unexpected tag editor: '+start);
@@ -45,6 +45,10 @@ replaceTagBlock('renderSuggestions(){let t=new Set(this.tags.value', 'update(){i
 reader=once(reader,'this.updateTags([...new Set(m.split(",").map(b=>b.trim()).filter(Boolean))],m)','this.updateTags(pbReadTags(m),m)');
 replaceTagBlock('let Yt=_e=>[...new Set(_e.split(",")', 'let or=ne.createDiv({cls:"annotator-native-actions"})',
                 'pbTagPicker(ne,Te,h.tagSuggestions(p||""),5,value=>{if(s(Te))h.updateTags(pbReadTags(value),value)});');
+// Initialize the desktop drag handle after the native controls exist.
+reader=once(reader,'this.update(),this.tick(),','this.noteLayout=pbFloatingNote(this.root,this.saveButton),this.update(),this.tick(),');
+reader=once(reader,'a=hO(fO(n),o,this.root.offsetHeight)',
+            'anchor=fO(n),auto=hO(anchor,o,this.root.offsetHeight),a=this.noteLayout?.(auto,o,anchor)??auto');
 // Reuse the reader's document-level selector for verification and navigation.
 reader=once(reader,'function cr(e){let t=e.ownerDocument',read('reader/cross-page.js')+'\nfunction cr(e){let t=e.ownerDocument');
 reader=once(reader,'let d=await(await t.getPage(u)).getTextContent(),c=d.items.map','let page=await t.getPage(u),d=await page.getTextContent(),c=d.items.map');
@@ -101,7 +105,10 @@ reader=once(reader,'o?Array.from(l.querySelectorAll(".annotator-text-draft .anno
                    'o?Array.from(l.querySelectorAll(".annotator-text-draft .annotator-text-box")).map(w=>w.getBoundingClientRect()):this.selection?.pdfSelections?pbPartRanges(l,this.selection.pdfParts).flatMap(range=>pdfLineRects(range,ln({tags:this.tags}))):u?');
 reader=once(reader,'n.map(i=>i.page).join("\\u2013")','[...new Set(n.map(i=>i.page))].join("\\u2013")');
 reader=once(reader,'var gm=class e extends L.Plugin{','var gm=class e extends ReaderComponent{');
-// Share the same numeric-key labels with the paper preview and annotation center.
+// The upstream shortcut decoder has its own fixed order. Use the same keys
+// for swatches, keyboard actions and the center without changing stored ink IDs.
+reader=once(reader,'Et=["yellow","orange","pink","purple","blue","green"]','Et=Object.keys(inkNames)');
+reader=once(reader,'function GE(e){return R_(e)}','function GE(e){return Number.isInteger(e)&&Et[e-1]||null}');
 reader=once(reader,'Sa={yellow:"核心观点",orange:"实验数据",pink:"疑问",purple:"文献线索",blue:"技术细节",green:"研究启发"}','Sa={...inkNames}');
 // The reader already unwraps collection keys in isPdfSource. Use it for both sidebar checks.
 reader=once(reader,'if(qt.length>280&&!/\\.pdf$/i.test(p))','if(qt.length>280&&!h.isPdfSource(p))');

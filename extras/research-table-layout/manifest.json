@@ -1,0 +1,9 @@
+{
+  "id": "research-table-layout",
+  "name": "表格排版",
+  "version": "0.1.0",
+  "minAppVersion": "1.15.0",
+  "description": "拖动 Markdown 表格边框，双击自适应，右键设置对齐。布局仅保存在本库。",
+  "author": "Research Bridge",
+  "isDesktopOnly": true
+}

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-paper-bridge",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "description": "Import research papers, annotate local PDFs, and review Markdown notes across papers by color and tag.",
   "license": "AGPL-3.0-only",

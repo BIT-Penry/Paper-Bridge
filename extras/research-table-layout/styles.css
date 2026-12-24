@@ -1,0 +1,79 @@
+/* Sizing is applied only to a table with a saved layout or the four research columns. */
+body table[data-rbt="fixed"], body table[data-rbt="research"] {
+  table-layout: fixed !important;
+  --table-column-min-width: 0px;
+  --table-column-max-width: none;
+  max-width: none !important;
+}
+body table[data-rbt="fixed"] {
+  width: var(--rbt-width) !important;
+  min-width: var(--rbt-width) !important;
+}
+body table[data-rbt="research"] { width:100% !important; min-width: 620px !important; }
+body .cm-table-widget .table-wrapper:has(>table[data-rbt="research"]) { width: 100%; }
+body table[data-rbt="research"] > thead > tr > th:nth-child(-n+2) { width:15% !important; }
+body table[data-rbt="research"] > thead > tr > th:nth-child(3) { width:32% !important; }
+body table[data-rbt="research"] > thead > tr > th:nth-child(4) { width:38% !important; }
+body table[data-rbt="fixed"] [data-rbt-col] { width:var(--rbt-col) !important; }
+body table[data-rbt] tr[data-rbt-height] { height:var(--rbt-height) !important; }
+body table[data-rbt] :is(td,th)[data-rbt-align] {
+  text-align:var(--rbt-x) !important; vertical-align:var(--rbt-y) !important;
+}
+body table[data-rbt] [data-rbt-align] :is(.table-cell-wrapper,.cm-line,p) { text-align:var(--rbt-x) !important; }
+body .cm-table-widget table[data-rbt] [data-rbt-align] > .table-cell-wrapper { height:auto; }
+body table:is([data-rbt="research"],[data-rbt="fixed"]) :is(td,th,.table-cell-wrapper) {
+  white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:none;
+}
+body [data-rbt-edge="col"] *,body[data-rbt-drag="col"] * { cursor:col-resize !important; }
+body [data-rbt-edge="row"] *,body[data-rbt-drag="row"] * { cursor:row-resize !important; }
+body[data-rbt-drag] { user-select:none; }
+.rbt-measure { position:fixed; visibility:hidden; pointer-events:none; width:max-content; white-space:pre; top:0; left:0; }
+.rbt-panel {
+  position:fixed; z-index:var(--layer-menu, 1000);
+  width:min(228px,calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:auto;
+  padding:10px; border-radius:10px; color:var(--text-normal);
+  background:var(--background-primary); border:1px solid var(--background-modifier-border);
+  box-shadow:var(--shadow-s),0 10px 28px rgba(0,0,0,.11);
+  font:var(--font-ui-small) var(--font-interface); user-select:none;
+}
+.rbt-panel .rbt-scopes, .rbt-panel .rbt-tools, .rbt-panel .rbt-grid {
+  display:grid; gap:3px;
+}
+.rbt-panel .rbt-scopes {grid-template-columns:repeat(4,1fr);}
+.rbt-panel .rbt-tools {grid-template-columns:1fr 1fr;}
+.rbt-panel .rbt-grid {
+  grid-template-columns:repeat(3,1fr);
+  background:var(--background-secondary); padding:5px; margin:8px 0; border-radius:7px;
+}
+.rbt-panel button:not(.mod-cta) {
+  height:27px; min-width:0; padding:0 3px; cursor:pointer;
+  font-size:var(--font-ui-small); color:var(--text-muted);
+  border:none; border-radius:5px; box-shadow:none; background:transparent;
+}
+.rbt-panel button:not(.mod-cta):hover {color:var(--text-normal);background:var(--background-modifier-hover);}
+.rbt-panel button[aria-pressed="true"]:not(.mod-cta) {
+  color:var(--text-accent); background:color-mix(in srgb,var(--interactive-accent) 14%, transparent);
+}
+.rbt-panel .rbt-grid button:not(.mod-cta) {
+  display:flex; height:35px; padding:5px 7px;
+  border-radius:4px; background-color:var(--background-primary);
+}
+.rbt-panel .rbt-grid button:not(.mod-cta):is(:hover,[aria-pressed="true"]) {
+  background:color-mix(in srgb,var(--interactive-accent) 14%,var(--background-primary));
+}
+.rbt-panel button:focus-visible {outline:1px solid var(--text-accent);outline-offset:-1px;}
+.rbt-grid button:nth-child(3n+1) {justify-content:flex-start;}
+.rbt-grid button:nth-child(3n+2) {justify-content:center;}
+.rbt-grid button:nth-child(3n+3) {justify-content:flex-end;}
+.rbt-grid button:nth-child(-n+3) {align-items:flex-start;}
+.rbt-grid button:nth-child(n+4):nth-child(-n+6) {align-items:center;}
+.rbt-grid button:nth-child(n+7) {align-items:flex-end;}
+.rbt-grid button span {width:19px; height:10px; display:flex;flex-direction:column;gap:3px;align-items:inherit;}
+.rbt-grid button span::before,.rbt-grid button span::after {
+  content:""; height:2px; width:100%; border-radius:1px; background:currentColor;
+}
+.rbt-grid button span::after { width:65%; }
+.rbt-grid button:nth-child(3n+1) span {align-items:flex-start;}
+.rbt-grid button:nth-child(3n+2) span {align-items:center;}
+.rbt-grid button:nth-child(3n+3) span {align-items:flex-end;}
+.rbt-panel .rbt-help {text-align:center; color:var(--text-muted); font-size:var(--font-ui-smaller); margin-top:6px;}

@@ -34,7 +34,7 @@ class Component {
   addChild(c){return c;}
   registerEvent(){} register(){} removeChild(){}
 }
-const obs={Component,Plugin:Component,MarkdownRenderChild:Component,Modal:Component,PluginSettingTab:Component,FuzzySuggestModal:Component,
+const obs={Component,setIcon(){},Plugin:Component,MarkdownRenderChild:Component,Modal:Component,PluginSettingTab:Component,FuzzySuggestModal:Component,
   MarkdownRenderer:{async render(app,text,el){el.textContent=text;}}};
 // Load the packaged reader and its real Markdown codec with a minimal Obsidian host.
 class TFile {
@@ -48,9 +48,32 @@ const modules=new Proxy({...obs,TFile,Platform:{},Decoration:{replace:()=>({}),m
   StateEffect:{define:()=>({})},StateField:{define:()=>({})}},{get:(t,k)=>t[k]||class{}});
 const runtime={require:()=>modules,module:{},console,setTimeout,clearTimeout,URL,TextEncoder,TextDecoder,structuredClone,
   queueMicrotask,crypto:require('node:crypto').webcrypto,window:{},document:{createElement:()=>({})}};
-const bundle=source.replace('return class PaperReader extends','globalThis.PdfHost=Be;globalThis.pickTags=pbTagPicker;globalThis.readTags=pbReadTags;return class PaperReader extends');
-vm.runInNewContext(bundle+'\nthis.api={installPaperAnnotations,withAnnotationPreview,bundledReader,annotationRows};',runtime);
+const bundle=source.replace('return class PaperReader extends','globalThis.InkMenu=fm;globalThis.PdfHost=Be;globalThis.notePosition=pbNotePosition;globalThis.noteAnchor=pbNoteAnchor;globalThis.noteCaret=pbNoteCaret;globalThis.noteResize=pbNoteResize;globalThis.pickTags=pbTagPicker;globalThis.readTags=pbReadTags;return class PaperReader extends');
+vm.runInNewContext(bundle+'\nthis.api={pbCiteDetails,pbCiteEntry,installPaperAnnotations,withAnnotationPreview,bundledReader,annotationRows};',runtime);
 const {installPaperAnnotations,withAnnotationPreview}=runtime.api;
+
+// A grouped citation can have a separate PDF link for each number.
+{
+  const {pbCiteDetails,pbCiteEntry}=runtime.api;
+  const entries=[{label:'9',text:'A. Doe et al. A study. arXiv:2501.12345, 2025.'},
+    {label:'10',text:'B. Roe. A long-term evalua-tion.'}];
+  const rows=entries.map((_,i)=>({kind:'work',list:0,entries:[i],marker:'[9, 10]',
+    places:[{rects:[[6+10*i,25,11+10*i,35]]}]}));
+  const view={citations:{rows},lists:[{read:{entries}}]};
+  assert.equal(pbCiteEntry(view,[4,24,12,36]),entries[0]);
+  assert.equal(pbCiteEntry(view,[14,24,22,36]),entries[1]);
+  assert.equal(pbCiteEntry(view,[4,24,22,36]),null);
+  assert.equal(pbCiteEntry(view,[45,24,60,36]),null);
+  const a=pbCiteDetails(entries[0],{title:'A study',authors:['A. Doe'],year:2025});
+  assert.equal(a.id,'2501.12345');
+  assert.equal(a.by,'A. Doe et al.');
+  const b=pbCiteDetails({...entries[1],breaks:[entries[1].text.indexOf('tion')]},
+    {title:'A long-term evalua-tion',doi:'10.1234/paper',doiCut:true});
+  assert.equal(b.title,'A long-term evaluation');
+  assert.equal(b.id,'');
+  assert.equal(pbCiteDetails(entries[1],{}).raw,entries[1].text);
+  console.log('PASS: citation links are resolved independently, with safe fallback on ambiguous matches.');
+}
 for(const depth of ['精读','粗读']){
   const body=new runtime.module.exports().paperTemplate(depth).body;
   assert(body.includes('```paper-annotations'));
@@ -100,17 +123,134 @@ const fresh=target=>'---\nannotation-target: '+target+'\n---\n';
 const record=i=>({id:'note'+i,text:'**note'+i+'**',target:[{source:'demo',selector:[{type:'TextQuoteSelector',exact:'Quote '+i}]}],
   color:'green',tags:['underline','实验'],nativePdf:{version:1,page:2,units:'document-utf16'},
   created:'2026-12-16T00:00:00.000Z',updated:'2026-12-16T00:00:00.000Z'});
+// Exercise the selection toolbar and its key handler together: upstream has
+// a separate, fixed numeric mapping, which must not override the visible order.
+function testInkKeys(){
+  const expected=[['pink','研究现状'],['yellow','核心观点'],['blue','技术细节'],
+    ['orange','实验'],['purple','局限性'],['green','研究启发']];
+  const menu=new runtime.InkMenu({addEventListener(){}},()=>{});
+  const swatches=expected.map(()=>new Node('button'));
+  menu.menu={dataset:{},querySelector:()=>null,querySelectorAll:()=>swatches};
+  menu.showStyle();
+  const results=[];
+  menu.run=(action,color)=>results.push([action,color]);
+  for (const [i,[key,name]] of expected.entries()){
+    const n=i+1;
+    assert(swatches[i].attrs['aria-label'].endsWith(name+'（'+n+'）'));
+    for (const event of [{key:String(n)},{key:'Unidentified',code:'Numpad'+n,shiftKey:true}]){
+      menu.key({...event,preventDefault(){},stopPropagation(){}});
+      assert.deepEqual(results.pop(),[event.shiftKey?'highlight-link':'highlight',key]);
+    }
+  }
+  for (const key of ['0','7','8','9']) menu.key({key});
+  assert.equal(results.length,0);
+  console.log('PASS: all six selection labels match number keys and Shift+numpad actions.');
+}
+// Keep a moved note in view as the passage scrolls and the editor grows.
+{
+  const place=runtime.notePosition, win={innerWidth:900,innerHeight:600};
+  const auto={width:480,left:130,top:360,side:'below'};
+  assert.equal(place(auto,null,200,win,50),auto);
+  const pos={left:310,top:210};
+  const moved=place({...auto,top:100},pos,200,win,50);
+  assert.deepEqual({...moved},{width:480,left:310,top:210,side:'manual'});
+  assert.equal(place(auto,pos,500,win,50).top,90);
+  const small=place(auto,pos,280,{innerWidth:345,innerHeight:440},45);
+  assert(small.left>=0 && small.left+small.width<=345 && small.top+280<=440);
+  assert.equal(place(auto,{left:-70,top:-50},200,win,75).top,44);
+  assert.equal(place(auto,pos,200,win,50).top,210);
+  console.log('PASS: floating note follows the passage until dragged and stays inside the viewport.');
+}
+// Sizing one axis must leave the other automatic until it is changed.
+{
+  const resize=runtime.noteResize, win={innerWidth:1280,innerHeight:920};
+  const box={left:240,top:180,right:720,bottom:490,width:480,height:310};
+  const drag=(edge,x,y)=>({...resize(box,edge,x,y,win,50)});
+  assert.deepEqual(drag('e',180,18),{left:240,top:180,width:660});
+  assert.deepEqual(drag('w',-120,0),{left:120,top:180,width:600});
+  assert.deepEqual(drag('s',18,120),{left:240,top:180,height:430});
+  assert.deepEqual(drag('n',18,-70),{left:240,top:110,height:380});
+  assert.deepEqual(drag('nw',-500,-500),{left:10,top:44,width:710,height:446});
+  assert.deepEqual(drag('se',1000,1000),{left:240,top:180,width:1030,height:730});
+  assert.deepEqual(drag('ne',-800,800),{left:240,top:240,width:320,height:250});
+  assert.deepEqual(drag('sw',800,-800),{left:400,top:180,width:320,height:250});
+  const auto={left:400,top:80,width:480}, pos=drag('se',200,80);
+  assert.equal(runtime.notePosition(auto,pos,390,win,50).width,680);
+  assert.equal(runtime.notePosition(auto,pos,390,{innerWidth:380,innerHeight:500},50).width,360);
+  assert.equal(runtime.notePosition(auto,null,390,win,50),auto);
+  console.log('PASS: floating note resizes by edge or corner, clamps and resets.');
+}
+// Keep the same side as lines wrap or are removed at a stationary passage.
+{
+  const place=runtime.noteAnchor, pane={top:50,bottom:800}, anchor={top:450,bottom:470};
+  const above={side:'above',top:77,left:70,width:480};
+  const below={...above,side:'below',top:480};
+  assert.equal(place(below,'below',anchor,pane,248),below);
+  assert.equal(place(above,'below',anchor,pane,363).top,425);
+  assert.equal(place(below,'above',anchor,pane,248).top,192);
+  assert.equal(place(above,null,null,pane,363),above);
+  assert.equal(place(above,'above',anchor,pane,363),above);
+  console.log('PASS: floating note grows without flipping across a stationary passage.');
+}
+// Follow the caret only when the user is editing the note, not a tag.
+{
+  const caret={height:20,top:280,bottom:300}, node={}, selection={
+    isCollapsed:true,rangeCount:1,focusNode:node,
+    getRangeAt:()=>({getBoundingClientRect:()=>caret})
+  };
+  const editor={
+    scrollTop:0,clientHeight:150,scrollHeight:600,
+    contains:el=>el===node,
+    ownerDocument:{activeElement:node,getSelection:()=>selection},
+    getBoundingClientRect:()=>({top:100,bottom:250,height:150})
+  };
+  runtime.noteCaret(editor);
+  assert.equal(editor.scrollTop,58);
+  Object.assign(caret,{top:85,bottom:105});
+  editor.ownerDocument.activeElement={};
+  runtime.noteCaret(editor);
+  assert.equal(editor.scrollTop,58);
+  editor.ownerDocument.activeElement=node;
+  runtime.noteCaret(editor);
+  assert.equal(editor.scrollTop,35);
+  console.log('PASS: floating note scrolls the focused editor only.');
+}
+// Only the desktop composer folds the optional recommendations.
+{
+  const root=new Node(), field=root.createDiv(), input=field.createEl('input');
+  root.matches=sel=>sel==='.annotator-floating-composer:not(.is-sheet)';
+  input.parentElement=field;
+  let changes=0;
+  runtime.pickTags(root,input,['underline','#仿真实验','复现笔记'],6,()=>changes++);
+  const recent=root.all().find(e=>e.classes.has('pb-recent-tags'));
+  const toggle=root.all().find(e=>e.classes.has('pb-tag-more'));
+  assert(recent.hidden && !toggle.hidden);
+  toggle.onclick();
+  assert(!recent.hidden && toggle.attrs['aria-expanded']==='true');
+  toggle.onclick();
+  assert(recent.hidden && changes===0);
+  toggle.onclick();
+  root.all().find(e=>e.textContent==='复现笔记').onclick();
+  assert(toggle.hidden && input.value==='复现笔记' && changes===1);
+  input.value='';input.oninput();
+  assert(!toggle.hidden && changes===2);
+}
 async function testQuickTags(){
   const root=new Node(), input=root.createEl('input');
-  const common=['消融实验','对比实验','待验证','疑问','可复现'];
+  const common=['仿真实验','真机实验','消融实验','对比实验','待验证','疑问','可复现'];
   const chip=name=>root.all().find(el=>el.tag==='button'&&el.textContent===name);
   input.value='squiggly, 自定义, 疑问';
-  runtime.pickTags(root,input,['underline','疑问','调研证据','消融实验'],6,
+  runtime.pickTags(root,input,['underline','疑问','调研证据','消融实验','#仿真实验','真机实验'],6,
     value=>reader.updateTags(runtime.readTags(value),value));
   assert.deepEqual(root.all().filter(el=>el.tag==='button').map(el=>el.textContent),[...common,'调研证据']);
   assert.equal(chip('疑问').attrs['aria-pressed'],'true');
   chip('疑问').onclick();
   assert.equal(chip('疑问').attrs['aria-pressed'],'false');
+  chip('真机实验').onclick();
+  chip('仿真实验').onclick();
+  assert.equal(chip('真机实验').attrs['aria-pressed'],'true');
+  assert.equal(chip('仿真实验').attrs['aria-pressed'],'true');
+  chip('仿真实验').onclick();
   chip('消融实验').onclick();
   chip('调研证据').onclick();
   assert(!chip('调研证据'));
@@ -118,7 +258,7 @@ async function testQuickTags(){
   input.oninput();
   assert.equal(chip('待验证').attrs['aria-pressed'],'true');
   chip('可复现').onclick();
-  const expected=['squiggly','自定义','消融实验','调研证据','待验证','可复现'];
+  const expected=['squiggly','自定义','真机实验','消融实验','调研证据','待验证','可复现'];
   assert.equal(reader.tagInput,expected.join(', '));
   const saved=await reader.codec.create(fresh('demo.pdf'),{...record(4),tags:reader.tags},reader.markdown);
   const [item]=(await reader.logic.call('readSome',saved)).records;
@@ -199,7 +339,66 @@ async function testCrossPage(){
   await assert.rejects(host.payload({...joined,pdfSelections:[pdfSelections[0],{...pdfSelections[1],revision:'old'}]},'','bad'));
   console.log('PASS: continued selection across/within pages, shared Markdown, recolor, edit, reopen, delete and stale selection.');
 }
+// A pinned note survives scrolling and PDF.js removing its page. Closing it
+// should still release the popover and restore ordinary hover behavior.
+async function testPinnedNote(){
+  class Item extends Node {
+    constructor(tag,options){
+      super(tag,options);
+      this.style={};
+      this.classList={
+        add:key=>this.classes.add(key),remove:key=>this.classes.delete(key),
+        toggle:(key,on)=>on?this.classes.add(key):this.classes.delete(key),
+        contains:key=>this.classes.has(key)
+      };
+      this.isConnected=true;
+      this.offsetHeight=160;
+      this.clientHeight=this.scrollHeight=80;
+    }
+    createEl(tag,opt){const item=new Item(tag,opt);this.children.push(item);return item;}
+    getBoundingClientRect(){return {left:30,top:290,bottom:310,right:430,width:400,height:160};}
+    getAttribute(k){return this.attrs[k];}
+    matches(){return false;}
+    closest(){return null;}
+    contains(node){return this.all().includes(node);}
+    remove(){this.isConnected=false;}
+  }
+  doc.documentElement={clientWidth:860,clientHeight:640};
+  doc.body=new Item();
+  const target=new Item('span',{attr:{'aria-label':'Text on page 2'}});
+  target.matches=()=>true;
+  handlers.focusin[0]({target});
+  await new Promise(resolve=>setTimeout(resolve,275));
+  const pop=doc.body.children[0];
+  const pin=pop.all().find(el=>el.classes.has('pb-ann-pin'));
+  assert.equal(pin.attrs['aria-pressed'],'false');
+  assert.equal(pop.all().filter(el=>el.classes.has('pb-ann-grip')).length,8);
+  pin.onclick();
+  assert.equal(pin.attrs['aria-pressed'],'true');
+  const outside={target:doc.body};
+  handlers.pointerdown[0](outside);
+  handlers.scroll[0]({target:{contains:()=>true}});
+  handlers.blur[0]();
+  assert(pop.isConnected);
+  Object.assign(doc.documentElement,{clientWidth:360,clientHeight:300});
+  handlers.resize[0]();
+  assert.equal(pop.style.width,'344px');
+  assert.equal(pop.style.top,'132px');
+  target.isConnected=false;
+  pin.onclick();
+  assert(!pop.isConnected);
+  assert(!target.classes.has('pb-ann-previewing'));
+  target.isConnected=true;
+  handlers.focusin[0]({target});
+  await new Promise(resolve=>setTimeout(resolve,275));
+  handlers.pointerdown[0](outside);
+  assert(!doc.body.children[1].isConnected);
+  console.log('PASS: pinning, outside clicks, scroll, window bounds, page recycling and normal dismissal.');
+}
+
 (async()=>{
+  await testPinnedNote();
+  testInkKeys();
   await testQuickTags();
   await testCrossPage();
   for(const [i,file] of files.entries()){
@@ -231,6 +430,7 @@ async function testCrossPage(){
   assert.equal(status.attrs['aria-live'],'polite');
   const palette=center.all().find(e=>e.classes.has('pb-center-palette'));
   const ink=key=>palette.children.find(e=>e.dataset.annotatorInk===key);
+  assert.equal(ink('orange').children[0].textContent,'实验');
   assert.equal(ink('green').children[1].textContent,'1');
   ink('orange').onclick();
   assert.equal(colors.value,'orange');
