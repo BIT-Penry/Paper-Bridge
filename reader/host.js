@@ -51,17 +51,9 @@ async function startPdfReader(plugin) {
   await reader.start();
   plugin.pdfReader=reader;
   installPaperAnnotations(plugin);
-  const showCenter=async()=>{
-    const path='论文批注中心.md';
-    const open=app.workspace.getLeavesOfType('markdown').find(leaf=>leaf.view.file?.path===path);
-    if (open) return app.workspace.revealLeaf(open);
-    const file=app.vault.getAbstractFileByPath(path) ||
-      await app.vault.create(path,'# 论文批注中心\n\n```paper-annotation-center\n```\n');
-    await app.workspace.getLeaf('tab').openFile(file,{state:{mode:'preview'}});
-  };
   const report=err=>{console.error('Paper Bridge reader',err);new Notice('无法打开，请检查论文路径和文件权限。');};
-  plugin.addRibbonIcon('highlighter','论文批注中心',()=>showCenter().catch(report));
-  plugin.addCommand({id:'paper-annotation-center',name:'打开论文批注中心',callback:()=>showCenter().catch(report)});
+  plugin.addRibbonIcon('highlighter','论文批注中心',()=>openAnnotationCenter(plugin).catch(report));
+  plugin.addCommand({id:'paper-annotation-center',name:'打开论文批注中心',callback:()=>openAnnotationCenter(plugin).catch(report)});
   plugin.addCommand({id:'read-paper-pdf',name:'打开当前论文 PDF 并批注',checkCallback(checking) {
     const file=app.workspace.getActiveFile();
     if (!file) return false;
@@ -77,6 +69,39 @@ async function startPdfReader(plugin) {
     if (!checking) app.vault.process(file,withAnnotationPreview).catch(report);
     return true;
   }});
+}
+
+async function resolveAnnotationCenter(plugin) {
+  const {app}=plugin;
+  const saved=String(plugin.settings?.annotationCenterPath||'').trim();
+  if (saved) {
+    const existing=app.vault.getAbstractFileByPath(saved);
+    if (existing && existing.extension==='md') return existing;
+  }
+  let file=null;
+  const mdFiles=[...(app.vault.getMarkdownFiles()||[])].sort((a,b)=>a.path.localeCompare(b.path,'zh-CN'));
+  for (const candidate of mdFiles) {
+    const text=await app.vault.cachedRead(candidate);
+    if (/^```paper-annotation-center[ \t]*$/m.test(text)) { file=candidate; break; }
+  }
+  if (!file) {
+    const fallback='论文批注中心.md';
+    file=app.vault.getAbstractFileByPath(fallback) ||
+      await app.vault.create(fallback,'# 论文批注中心\n\n```paper-annotation-center\n```\n');
+  }
+  if (file.path!==saved && plugin.settings) {
+    plugin.settings.annotationCenterPath=file.path;
+    if (typeof plugin.saveData==='function') await plugin.saveData(plugin.settings);
+  }
+  return file;
+}
+
+async function openAnnotationCenter(plugin) {
+  const {app}=plugin;
+  const file=await resolveAnnotationCenter(plugin);
+  const open=app.workspace.getLeavesOfType('markdown').find(leaf=>leaf.view.file?.path===file.path);
+  if (open) return app.workspace.revealLeaf(open);
+  await app.workspace.getLeaf('tab').openFile(file,{state:{mode:'preview'}});
 }
 
 async function openPaperPdf(plugin,pdf) {

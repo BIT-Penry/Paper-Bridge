@@ -70,7 +70,7 @@ importer.app={vault:{read:async()=>contents,process:async(f,fn)=>{contents=fn(co
   assert.equal(core.originalAbstract(first),meta.abstract);
   const withFigure=core.insertMainFigure(first,'images/fig.png',{caption:'Framework',pageUrl:'https://example.org'});
   assert(withFigure.indexOf('![[images/fig.png]]')<withFigure.indexOf('## 阅读笔记'));
-  template.text='## 新问题\n\n结果能复现吗？';assert((await withTemplate('Paper B')).note.text.endsWith(template.text+'\n'));assert(first.includes('- [ ] 运行基线'));
+  template.text='## 新问题\n\n结果能复现吗？';assert((await withTemplate('Paper B')).note.text.endsWith(template.text+'\n\n## 精读批注\n\n```paper-annotations\n```\n'));assert(first.includes('- [ ] 运行基线'));assert(first.includes('```paper-annotations'));
   template.text='---\ntags: [模板]\n---\n';const beforeEmpty=saved.size;
   await assert.rejects(()=>withTemplate('Empty'),/模板正文为空/);assert.equal(saved.size,beforeEmpty);
   console.log('PASS: custom template imports use latest Markdown, keep managed sections separate and leave no files for missing or empty templates.');

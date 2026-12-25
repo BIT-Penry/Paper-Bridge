@@ -54,44 +54,33 @@ body[class] {
 }
 body .page[data-page-number] .annotator-native-mark.pb-ann-previewing { --no-tooltip:true !important; }
 
-/* 侧栏只压缩阅读卡片，不限制编辑器和论文笔记里的全文。 */
-.annotator-sidebar .pb-ink-heading {
-  display: flex;
-  align-items: center;
-  gap: .45em;
-  margin-bottom: .35em;
-  min-height: 1.6em;
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-  font-weight: 600;
-}
-.pb-ink-heading::before {
-  content: "";
-  width: .68em;
-  height: .68em;
-  border-radius: 50%;
-  background: rgb(var(--annotator-ink));
-}
-.annotator-sidebar .pb-ink-heading .pb-ink-toggle {
-  margin-left: auto;
-  font: inherit;
-  color: var(--text-accent);
-  padding: 0 .25em;
-}
-.annotator-sidebar .pb-ink-toggle[hidden] { display: none; }
-.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > :is(.annotator-card-quote, .annotator-card-comment) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 1.55;
-  max-height: 2lh;
-  overflow: hidden;
-}
-.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > .annotator-card-comment :is(p, li, ol, ul) {
-  margin-block: 0;
-  line-height: inherit;
-}
+/* 侧栏折叠态只显示分类与原文；展开后显示笔记、标签与操作。 */
+.annotator-sidebar .pb-ink-card { margin:0; padding:10px 8px; }
+.annotator-sidebar .annotator-card-list > .pb-ink-card + .pb-ink-card::before { content:""; position:absolute; inset-inline:8px; top:0; height:1px; background:color-mix(in srgb, var(--annotator-hairline) 70%, transparent); }
 .annotator-sidebar .pb-ink-card.is-selected { background: rgba(var(--annotator-ink), .085); }
+.annotator-sidebar .pb-ink-heading { display:flex; align-items:center; gap:.45em; min-height:1.6em; margin-bottom:.35em; font-size:var(--font-ui-smaller); color:var(--text-muted); font-weight:600; cursor:pointer; }
+.pb-ink-heading::before { content:""; flex:none; width:.68em; height:.68em; border-radius:50%; background:rgb(var(--annotator-ink)); }
+.annotator-sidebar .pb-ink-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.annotator-sidebar .pb-ink-meta { margin-inline-start:auto; display:inline-flex; align-items:center; gap:6px; flex:none; font-weight:400; color:var(--text-faint); }
+.annotator-sidebar .pb-ink-note { display:inline-flex; align-items:center; gap:3px; font-variant-numeric:tabular-nums; }
+.annotator-sidebar .pb-ink-meta svg { width:13px; height:13px; }
+.annotator-sidebar .pb-ink-status { display:inline-flex; color:var(--text-faint); }
+.annotator-ui .pb-ink-toggle { width:22px; height:22px; padding:0; color:var(--text-muted); }
+.annotator-sidebar .pb-ink-toggle[hidden] { display:none; }
+.annotator-sidebar .pb-ink-toggle svg { transition:transform .14s var(--annotator-ease); }
+.annotator-sidebar .pb-ink-card.pb-ink-open > .pb-ink-heading > .pb-ink-meta > .pb-ink-toggle svg { transform:rotate(180deg); }
+.annotator-sidebar .pb-ink-card > .annotator-card-comment { font-size:var(--pb-card-note-size, var(--annotator-quote-size)); line-height:1.55; color:var(--text-normal); }
+.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > .annotator-card-quote,
+.annotator-sidebar .pb-ink-card:not(.pb-has-quote):not(.pb-ink-open) > .annotator-card-comment { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.55; max-height:2lh; overflow:hidden; }
+.annotator-sidebar .pb-ink-card:not(.pb-has-quote):not(.pb-ink-open) > .annotator-card-comment :is(p, li, ol, ul) { margin-block:0; line-height:inherit; }
+.annotator-sidebar .pb-ink-card.pb-has-quote:not(.pb-ink-open) > .annotator-card-comment,
+.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > :is(.annotator-card-tags, .annotator-card-status, .annotator-quote-toggle, .annotator-quote-edited) { display:none; }
+.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > .annotator-card-foot > .annotator-card-actions:not(.is-choosing):not(.is-confirming) { display:none; }
+.annotator-sidebar .pb-ink-card.pb-ink-open > .annotator-card-foot { display:flex; align-items:center; justify-content:space-between; height:auto; min-height:26px; margin-top:6px; }
+.annotator-sidebar .pb-ink-card.pb-ink-open > .annotator-card-foot > .annotator-card-actions { position:static; margin-inline-start:auto; padding:0; border:0; background:none; box-shadow:none; opacity:1; pointer-events:auto; }
+::highlight(pb-ink-search) { background-color:var(--text-highlight-bg); color:inherit; }
+.annotator-ui .pb-expand-all { width:24px; height:24px; padding:0; margin-inline-start:4px; }
+.annotator-ui .pb-expand-all svg { width:14px; height:14px; }
 
 /* 选区工具栏沿用 Annotator 的数字键顺序。 */
 body:not(.is-mobile) .annotator-selection-inks [data-pb-key] {
@@ -120,9 +109,6 @@ body:not(.is-mobile) .annotator-selection-inks [data-pb-key]::before {
 }
 .annotator-sidebar .annotator-ink-filter button:is(:hover,[aria-pressed="true"]) {
   background:var(--background-modifier-hover); color:var(--text-normal); font-weight:600;
-}
-.annotator-sidebar .pb-ink-card:not(.pb-ink-open) > .annotator-card-comment {
-  -webkit-line-clamp:3; max-height:3lh;
 }
 .pb-ann-bar input[type="search"] { flex:1 1 15em; min-width:0; }
 .pb-ann-bar .pb-ann-mode { color:var(--text-accent); font-size:var(--font-ui-small); }

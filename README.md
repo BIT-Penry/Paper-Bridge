@@ -89,7 +89,7 @@ To open the **annotation center**, press `⌘+P` (macOS) or `Ctrl+P` (Windows/Li
 
 ## Find a passage across papers
 
-Click the highlighter icon in the left ribbon or run **打开论文批注中心** (Open annotation center) from the command palette. The first time you open it, Paper Bridge creates `论文批注中心.md` in the vault root. You can also open that note directly in Reading view.
+Click the highlighter icon in the left ribbon or run **打开论文批注中心** (Open annotation center) from the command palette. Paper Bridge opens an existing note containing a `paper-annotation-center` block if your vault already has one, and creates `论文批注中心.md` in the vault root otherwise. You can also open that note directly in Reading view.
 
 The PDF sidebar filters one paper. In the annotation center, use the colored bookmarks and tags on the left to filter across the vault. In narrow panes, choose a color from the dropdown above the results. Switch between **研究分类** (group by category) and **原文顺序** (source order) without losing your search or selected tags.
 

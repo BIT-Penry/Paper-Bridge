@@ -12,7 +12,7 @@ function once(text,key,value) {
 let reader=read('reader/annotator.js');
 // The tag filter uses the same flat, per-record results as search when active.
 reader=once(reader,'inkFilter=new Set;notedOnly=', 'inkFilter=new Set;pbTags={selected:new Set};notedOnly=');
-reader=once(reader,'this.pdfExpandedCards?.clear(),this.inkFilter.clear()', 'this.pdfExpandedCards?.clear(),this.pbTags={selected:new Set},this.inkFilter.clear()');
+reader=once(reader,'this.pdfExpandedCards?.clear(),this.inkFilter.clear()', 'this.pdfExpandedCards?.clear(),this.pdfCollapsedCards?.clear(),this.pdfExpandAll=!1,this.pbTags={selected:new Set},this.inkFilter.clear()');
 reader=once(reader,'Y&&(this.inkFilter.clear(),this.notedOnly=', 'Y&&(this.pbTags.selected.clear(),this.inkFilter.clear(),this.notedOnly=');
 reader=once(reader,'this.tab=dt,this.show(),this.contentEl.querySelector', 'this.tab=dt,this.pbTags.selected.clear(),this.show(),this.contentEl.querySelector');
 reader=once(reader,'if(this.sort!=="location")ge.sort(',`
@@ -50,7 +50,7 @@ reader=once(reader,'this.update(),this.tick(),','this.noteLayout=pbFloatingNote(
 reader=once(reader,'a=hO(fO(n),o,this.root.offsetHeight)',
             'anchor=fO(n),auto=hO(anchor,o,this.root.offsetHeight),a=this.noteLayout?.(auto,o,anchor)??auto');
 // Reuse the reader's document-level selector for verification and navigation.
-reader=once(reader,'function cr(e){let t=e.ownerDocument',read('reader/cross-page.js')+'\nfunction cr(e){let t=e.ownerDocument');
+reader=once(reader,'function cr(e){let t=e.ownerDocument',read('reader/cross-page.js')+'\n'+read('reader/card-preview.js')+'\nfunction cr(e){let t=e.ownerDocument');
 reader=once(reader,'let d=await(await t.getPage(u)).getTextContent(),c=d.items.map','let page=await t.getPage(u),d=await page.getTextContent(),c=d.items.map');
 reader=once(reader,'s.push({number:u,text:c,offset:a})','s.push({number:u,text:c,offset:a,edge:pdfPageEdges(d.items,page.view,u)})');
 reader=once(reader,'QA=(e,t,n)=>e.flatMap(r=>{let i=Math.max(t,r.offset),o=Math.min(n,r.offset+r.text.length);return o>i?[{page:r.number,start:i-r.offset,end:o-r.offset}]:[]})',
@@ -112,7 +112,7 @@ reader=once(reader,'function GE(e){return R_(e)}','function GE(e){return Number.
 reader=once(reader,'Sa={yellow:"核心观点",orange:"实验数据",pink:"疑问",purple:"文献线索",blue:"技术细节",green:"研究启发"}','Sa={...inkNames}');
 // The reader already unwraps collection keys in isPdfSource. Use it for both sidebar checks.
 reader=once(reader,'if(qt.length>280&&!/\\.pdf$/i.test(p))','if(qt.length>280&&!h.isPdfSource(p))');
-reader=once(reader,'if(/\\.pdf$/i.test(p))pdfCardPreview(','if(h.isPdfSource(p))pdfCardPreview(');
+reader=once(reader,'if(/\\.pdf$/i.test(p))pdfCardPreview(','if(h.isPdfSource(p))pbCardPreview(');
 reader=once(reader,'async onload(){','async start(){');
 reader=once(reader,'return this.manifest.dir||`${this.app.vault.configDir}/plugins/${this.manifest.id}`',
                    'return (this.manifest.dir||`${this.app.vault.configDir}/plugins/${this.manifest.id}`)+"/reader"');
@@ -135,6 +135,8 @@ omit(',this.openWith(n),',',new L.Setting(n).setName("文字识别")');
 omit('new L.Setting(n).setName("从 Annotator 0.2 升级")','new L.Setting(n).setName("检查批注笔记")');
 reader=once(reader,'通过笔记打开 PDF、电子书、网页或视频时自动显示批注。','通过笔记打开 PDF 时自动显示批注。');
 reader=once(reader,'适用于 PDF 和电子书。','设置 PDF 页面配色。');
+reader=once(reader,'wt.createEl("span",{text:Ie})}let qe=Ue.createDiv({cls:"annotator-card-foot"})','wt.createEl("span",{text:Ie});pbCardStatus(Ue,wt,Ie)}let qe=Ue.createDiv({cls:"annotator-card-foot"})');
+reader=once(reader,'F.onchange=()=>{s(F)&&(this.sort=F.value,this.show())}','F.onchange=()=>{s(F)&&(this.sort=F.value,this.show())},pbExpandAllButton(q,this,s)');
 const host=once(read('reader/host.js'),'/* BUNDLED_READER */',reader);
 const core='const core = (() => { const module = { exports: {} };\n'+read('src/core.js')+'\nreturn module.exports; })();';
 const entry=once(read('src/main.js'),"const core = require('./core');",core);

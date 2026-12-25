@@ -49,7 +49,7 @@ const modules=new Proxy({...obs,TFile,Platform:{},Decoration:{replace:()=>({}),m
 const runtime={require:()=>modules,module:{},console,setTimeout,clearTimeout,URL,TextEncoder,TextDecoder,structuredClone,
   queueMicrotask,crypto:require('node:crypto').webcrypto,window:{},document:{createElement:()=>({})}};
 const bundle=source.replace('return class PaperReader extends','globalThis.InkMenu=fm;globalThis.PdfHost=Be;globalThis.notePosition=pbNotePosition;globalThis.noteAnchor=pbNoteAnchor;globalThis.noteCaret=pbNoteCaret;globalThis.noteResize=pbNoteResize;globalThis.pickTags=pbTagPicker;globalThis.readTags=pbReadTags;return class PaperReader extends');
-vm.runInNewContext(bundle+'\nthis.api={pbCiteDetails,pbCiteEntry,installPaperAnnotations,withAnnotationPreview,bundledReader,annotationRows};',runtime);
+vm.runInNewContext(bundle+'\nthis.api={pbCiteDetails,pbCiteEntry,installPaperAnnotations,withAnnotationPreview,bundledReader,annotationRows,resolveAnnotationCenter};',runtime);
 const {installPaperAnnotations,withAnnotationPreview}=runtime.api;
 
 // A grouped citation can have a separate PDF link for each number.
@@ -539,4 +539,59 @@ async function testPinnedNote(){
   reader.selectionActions.capture=null;key('u');
   assert.deepEqual(marks,['highlight','underline','squiggly','underline','squiggly']);
   console.log('PASS: built-in previews, two PDF folders, filtering, jumps, PDF keys and editor isolation.');
+
+  // Annotation center discovery: saved path -> existing vault center note -> fallback root creation; keep separate ribbon icon.
+  assert(source.includes("addRibbonIcon('highlighter','论文批注中心'"), 'missing annotation center ribbon icon');
+  {
+    const {resolveAnnotationCenter}=runtime.api;
+    const savedFile=new TFile('附件/资料库/批注中心.md');
+    let cachedReads=0;
+    const savedPlugin={
+      app:{vault:{
+        getAbstractFileByPath:p=>p===savedFile.path?savedFile:null,
+        getMarkdownFiles:()=>[savedFile],
+        cachedRead:async()=>{cachedReads++;return '';},
+        create:async()=>{throw new Error('should not create');}
+      }},
+      settings:{annotationCenterPath:savedFile.path},
+      saveData:async()=>{throw new Error('should not save unchanged path');}
+    };
+    assert.equal(await resolveAnnotationCenter(savedPlugin),savedFile);
+    assert.equal(cachedReads,0);
+
+    const otherNote=new TFile('A-无关笔记.md');
+    const existingCenter=new TFile('附件/资料库/批注中心.md');
+    let persistedPath='';
+    const scanPlugin={
+      app:{vault:{
+        getAbstractFileByPath:()=>null,
+        getMarkdownFiles:()=>[otherNote,existingCenter],
+        cachedRead:async f=>f===existingCenter?'# 批注中心\n\n```paper-annotation-center\n```\n':'# 普通笔记\n',
+        create:async()=>{throw new Error('should not create when center exists');}
+      }},
+      settings:{annotationCenterPath:''},
+      saveData:async s=>{persistedPath=s.annotationCenterPath;}
+    };
+    assert.equal(await resolveAnnotationCenter(scanPlugin),existingCenter);
+    assert.equal(scanPlugin.settings.annotationCenterPath,'附件/资料库/批注中心.md');
+    assert.equal(persistedPath,'附件/资料库/批注中心.md');
+
+    let createdPath='';
+    let fallbackPersisted='';
+    const createPlugin={
+      app:{vault:{
+        getAbstractFileByPath:()=>null,
+        getMarkdownFiles:()=>[otherNote],
+        cachedRead:async()=>'# 普通笔记\n',
+        create:async p=>{createdPath=p;return new TFile(p);}
+      }},
+      settings:{annotationCenterPath:''},
+      saveData:async s=>{fallbackPersisted=s.annotationCenterPath;}
+    };
+    const created=await resolveAnnotationCenter(createPlugin);
+    assert.equal(created.path,'论文批注中心.md');
+    assert.equal(createdPath,'论文批注中心.md');
+    assert.equal(fallbackPersisted,'论文批注中心.md');
+    console.log('PASS: annotation center resolves saved path, discovers existing vault note, creates fallback, and keeps separate ribbon icon.');
+  }
 })().catch(err=>{console.error(err);process.exitCode=1;});
