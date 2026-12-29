@@ -49,7 +49,7 @@ const modules=new Proxy({...obs,TFile,Platform:{},Decoration:{replace:()=>({}),m
 const runtime={require:()=>modules,module:{},console,setTimeout,clearTimeout,URL,TextEncoder,TextDecoder,structuredClone,
   queueMicrotask,crypto:require('node:crypto').webcrypto,window:{},document:{createElement:()=>({})}};
 const bundle=source.replace('return class PaperReader extends','globalThis.InkMenu=fm;globalThis.PdfHost=Be;globalThis.notePosition=pbNotePosition;globalThis.noteAnchor=pbNoteAnchor;globalThis.noteCaret=pbNoteCaret;globalThis.noteResize=pbNoteResize;globalThis.pickTags=pbTagPicker;globalThis.readTags=pbReadTags;return class PaperReader extends');
-vm.runInNewContext(bundle+'\nthis.api={pbCiteDetails,pbCiteEntry,installPaperAnnotations,withAnnotationPreview,bundledReader,annotationRows,resolveAnnotationCenter};',runtime);
+vm.runInNewContext(bundle+'\nthis.api={pbTableArea,pbTableBand,pbFigureLink,pbFigureLines,pbFigureArea,pbFigureTarget,pbCiteDetails,pbCiteEntry,installPaperAnnotations,withAnnotationPreview,bundledReader,annotationRows,resolveAnnotationCenter};',runtime);
 const {installPaperAnnotations,withAnnotationPreview}=runtime.api;
 
 // A grouped citation can have a separate PDF link for each number.
@@ -396,7 +396,89 @@ async function testPinnedNote(){
   console.log('PASS: pinning, outside clicks, scroll, window bounds, page recycling and normal dismissal.');
 }
 
+async function testTablePreview() {
+  const {pbFigureTarget,pbTableArea,pbTableBand}=runtime.api;
+  const xyz=[1,{name:'XYZ'},301,740];
+  const pdf={numPages:2,getDestination:async()=>xyz};
+  const source={getViewport:()=>({width:600,convertToViewportPoint:(x,y)=>[x,800-y]}),
+    getTextContent:async()=>({items:[{str:'See Tab. IV and [1]',width:150,height:10,transform:[10,0,0,10,10,500]}]})};
+  const rect=[78,500,85,510];
+  const named=await pbFigureTarget(pdf,source,'table.caption.17',rect);
+  assert.ok(named.table);
+  assert.equal(named.number,undefined);
+  const direct=await pbFigureTarget(pdf,source,xyz,rect);
+  assert.ok(direct.table);
+  assert.equal(direct.number,'IV');
+  assert.equal(await pbFigureTarget(pdf,source,xyz,[144,500,153,510]),null);
+  const lines=[{x:50,right:290,y:72,h:10,text:'Table 1 Results'},
+    {x:310,right:540,y:72,h:10,text:'TABLE IV: Results'},
+    {x:310,right:540,y:250,h:10,text:'表 S1：对比实验'}];
+  const area=pbTableArea(lines,600,800,{x:named.x,y:60});
+  assert.equal(area.number,'IV');
+  assert.equal(area.x,300);
+  assert.equal(area.height,240);
+  assert.equal(pbTableArea(lines,600,800,{y:60}),null);
+  assert.equal(pbTableArea(lines,600,800,{y:60},'1').x,0);
+  assert.equal(pbTableArea(lines,600,800,{x:301,y:244}).number,'S1');
+  assert.equal(pbTableArea(lines,600,800,{},'17'),null);
+  // A gap of white paper separates the table from a diagram or footer.
+  const w=area.width,h=area.height, pixels=new Uint8ClampedArray(w*h*4).fill(255);
+  const band=()=>pbTableBand(pixels,w,h,1,area);
+  const ink=(row,len)=>pixels.fill(0,(row*w+30)*4,(row*w+30+len)*4);
+  assert.equal(band(),null);
+  [92,104,132,164,204].forEach(y=>ink(y,230));
+  for(let y=93;y<132;y+=7)ink(y,25);
+  assert.equal(band().first,92);
+  assert.equal(band().last,132);
+  pixels.fill(255);
+  for(let y=20;y<=48;y+=7)ink(y,220);
+  assert.equal(band().first,20);
+  assert.equal(band().last,48);
+  console.log('PASS: table references, column selection, adjacent captions and printed rule boundaries.');
+}
+
+async function testFigurePreview() {
+  const {pbFigureLink,pbFigureLines,pbFigureArea,pbFigureTarget}=runtime.api;
+  const rect=[80,280,90,290],dest='figure.caption.17';
+  const a={id:'a',rect,dest},b={id:'b',rect,dest:'cite.ref'};
+  assert.equal(pbFigureLink([a,b],'a',rect),dest);
+  assert.equal(pbFigureLink([a,b],null,rect),null);
+  assert.equal(pbFigureLink([a],null,rect),dest);
+  const v={width:600,convertToViewportPoint:(x,y)=>[x,800-y]};
+  const item=(str,x,right,y)=>({str,transform:[10,0,0,10,x,800-y],height:10,width:right-x});
+  const rows=pbFigureLines({items:[
+    item('Fig. 12: Left graph',40,294,300),item('Fig.',306,324,300),item('13: Right graph',329,554,300)
+  ]},v);
+  assert.equal(rows.length,2);
+  const right=pbFigureArea(rows,600,800,{x:310,y:62});
+  assert.equal(right.number,'13');
+  assert.equal(right.x,300);
+  assert.equal(right.width,300);
+  assert.equal(right.y+right.height,290);
+  assert.equal(pbFigureArea(rows,600,800,{y:62}),null);
+  assert.equal(pbFigureArea(rows,600,800,{y:62},'12').x,0);
+  assert.equal(pbFigureArea(rows,600,800,{y:62},'17'),null);
+  const wide=pbFigureLines({items:[item('Earlier paragraph above the graph',52,540,120),
+    item('Figure A1: Wide graph',52,540,390)]},v);
+  const area=pbFigureArea(wide,600,800,{y:380});
+  assert.equal(area.width,600);
+  assert.ok(area.y>120 && area.y<130);
+  const pdf={numPages:6,getDestination:async()=>[{num:8},{name:'XYZ'},306,738,null],getPageIndex:async()=>2};
+  const source={getViewport:()=>v,getTextContent:async()=>({items:[item('Fig. 2 and references [7]',45,225,520)]})};
+  const target=await pbFigureTarget(pdf,source,dest,rect);
+  assert.equal(target.page,3);
+  assert.equal(target.x,306);
+  const direct=[2,{name:'FitH'},530];
+  assert.equal((await pbFigureTarget(pdf,source,direct,rect)).number,'2');
+  assert.equal(await pbFigureTarget(pdf,source,direct,[209,280,219,290]),null);
+  assert.equal(await pbFigureTarget(pdf,source,'cite.ref',rect),null);
+  assert.equal(await pbFigureTarget(pdf,source,[7,{name:'Fit'}],rect),null);
+  console.log('PASS: figure destinations, ambiguous links, column boundaries and caption-only anchors.');
+}
+
 (async()=>{
+  await testFigurePreview();
+  await testTablePreview();
   await testPinnedNote();
   testInkKeys();
   await testQuickTags();

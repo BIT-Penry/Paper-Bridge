@@ -2,9 +2,9 @@
 
 Paste an arXiv link, an IEEE Xplore link, or a DOI into Obsidian to create a reading note. Paper Bridge saves the abstract, PDF, and main figure when available. Highlight passages in the PDF, write Markdown notes, and find them again across papers by tag or color. Basic imports and local PDF annotations work without an API key.
 
-**New in 0.3.0** · Pin a note from the methods section while you read the results. Hover over a linked citation to check the reference without leaving the page.
+**New in 0.3.2** · Hover over a linked figure or table number to see the original figure or table while you read.
 
-[Annotate a PDF](#annotate-a-pdf) · [Pin a note](#pin-a-note) · [Keyboard shortcuts](#keyboard-shortcuts) · [Find a passage across papers](#find-a-passage-across-papers) · [Table layout](#table-layout)
+[Annotate a PDF](#annotate-a-pdf) · [Pin a note](#pin-a-note) · [Preview figures and tables](#preview-figures-and-tables) · [Keyboard shortcuts](#keyboard-shortcuts) · [Find a passage across papers](#find-a-passage-across-papers) · [Table layout](#table-layout)
 
 [中文使用说明](https://github.com/BIT-Penry/Paper-Bridge/blob/main/README.zh-CN.md) · [Release notes](https://github.com/BIT-Penry/Paper-Bridge/releases/latest) · [Report an issue](https://github.com/BIT-Penry/Paper-Bridge/issues)
 
@@ -46,6 +46,12 @@ To check the method while reading the results, hover over the highlight and clic
 - Click the pin again to return to hover mode. Use the close button or press `Esc` to dismiss the preview.
 
 ![Pinning a note, moving and resizing it, then scrolling the paper underneath](https://raw.githubusercontent.com/BIT-Penry/Paper-Bridge/main/docs/images/pinned-note.gif)
+
+## Preview figures and tables
+
+When a paper refers to `Fig. 2` or `Table 1`, hold the pointer over the linked number. Paper Bridge crops the figure or table directly from the local PDF, preserving colors, formulas and column headings. Move the pointer away or press `Esc` to dismiss the preview. Click the number to jump to the original page.
+
+The PDF needs an internal link and a recognizable caption. Scans, borderless tables and ambiguous layouts may have no preview. This feature works offline and requires no extra plugin.
 
 **Check a reference.** Hover over a linked citation number in a PDF to preview a uniquely matched bibliography entry. Clicking the number still follows the PDF link. When Paper Bridge recognizes a supported DOI or arXiv ID, you can view the source, open an existing note, or bring up the import dialog. Hovering resolves references locally.
 
@@ -103,7 +109,7 @@ Reading and tagging text-based local PDFs works offline. Optional OCR can downlo
 
 ## Table layout
 
-[Download the optional Table Layout plugin 0.1.0](https://github.com/BIT-Penry/Paper-Bridge/releases/download/0.3.0/research-table-layout-0.1.0.zip). Unzip it, copy the `research-table-layout` folder into your vault’s `.obsidian/plugins/` directory, reopen Obsidian and enable **表格排版** separately.
+[Download the optional Table Layout plugin 0.1.0](https://github.com/BIT-Penry/Paper-Bridge/releases/download/0.3.2/research-table-layout-0.1.0.zip). Unzip it, copy the `research-table-layout` folder into your vault’s `.obsidian/plugins/` directory, reopen Obsidian and enable **表格排版** separately.
 
 - In Markdown Live Preview, Reading view or the annotation editor, drag a border to set column width or row height. Double-click a border to fit a column to its contents or reset a row to automatic height.
 - Right-click a cell to align a cell, selection, row, column or table. The nine positions combine horizontal and vertical alignment. Use `Shift` + right-click for the original menu.

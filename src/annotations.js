@@ -124,13 +124,244 @@ function pbCiteEntry(view, rect) {
   return hits.size===1?[...hits][0]:null;
 }
 
+// Match the native PDF.js link, not the last number of a destination such as
+// "figure.caption.17" (which can actually point at Fig. 13).
+function pbFigureLink(annotations, id, rect) {
+  const exact=id && annotations.find(a=>a.id===id);
+  if(exact)return exact.dest;
+  const [x,y,r,b]=rect;
+  const matches=annotations.filter(a=>a.dest && a.rect &&
+    Math.abs(a.rect[0]+a.rect[2]-x-r)<4 && Math.abs(a.rect[1]+a.rect[3]-y-b)<4);
+  return matches.length===1 ? matches[0].dest : null;
+}
+
+// Work in unrotated page coordinates; the viewer zoom and rotation only affect
+// the source link. Keep adjacent columns on the same baseline separate.
+function pbFigureLines(content, viewport) {
+  const items=[];
+  for(const item of content.items) {
+    if(!item.str?.trim() || !item.transform || Math.abs(item.transform[1])>Math.abs(item.transform[0]))continue;
+    const [x,y]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+    const h=Math.abs(item.height)||Math.hypot(item.transform[2],item.transform[3])||10;
+    items.push({x,y,h,right:x+item.width,text:item.str.trim()});
+  }
+  items.sort((a,b)=>a.y-b.y);
+  const lines=[];
+  for(let i=0;i<items.length;) {
+    const start=i++;
+    while(i<items.length && items[i].y-items[start].y<1.8)i++;
+    let line;
+    for(const part of items.slice(start,i).sort((a,b)=>a.x-b.x)) {
+      const gap=line && part.x-line.right;
+      const gutter=line && line.right<=viewport.width/2 && part.x>=viewport.width/2;
+      if(!line || gap>(gutter?viewport.width*.014:Math.max(12,part.h*1.4))) {
+        line={...part};
+        lines.push(line);
+      } else {
+        line.text+=(gap>1?' ':'')+part.text;
+        line.right=Math.max(line.right,part.right);
+      }
+    }
+  }
+  return lines;
+}
+
+function pbFigureArea(lines, width, height, anchor, number) {
+  const mid=width/2, candidates=[];
+  for(const line of lines) {
+    const m=/^(?:fig(?:ure)?\.?|图)\s*([a-z]?\d+(?:[.-]\d+)*[a-z]?)\s*([:：.．–—-]|$)/i.exec(line.text);
+    if(!m || (number && m[1].toLowerCase()!==number.toLowerCase()))continue;
+    const left=line.x>=mid ? mid : 0, right=line.right<=mid ? mid : width;
+    if(anchor.x>0 && (anchor.x<left-3 || anchor.x>right+3))continue;
+    if(anchor.y!=null && line.y<anchor.y-line.h)continue;
+    candidates.push({line,left,right,number:m[1]});
+  }
+  candidates.sort((a,b)=>a.line.y-b.line.y);
+  const best=candidates[0];
+  if(!best)return null;
+  if(candidates.length>1 && (anchor.y==null || candidates[1].line.y-best.line.y<best.line.h))return null;
+  const {line,left,right}=best;
+  const bottom=Math.min(height,line.y-line.h);
+  // Some publishers anchor the top of the graphic, others the caption below it.
+  let top=anchor.y;
+  if(top==null || bottom-top<25) {
+    top=0;
+    for(const row of lines) {
+      if(row.y>=bottom || row.x>=right || row.right<=left)continue;
+      if(row.h>=line.h*.87 && (row.text.length>=15 || row.y<height*.06))
+        top=Math.max(top,row.y+row.h*.32);
+    }
+  }
+  top=Math.max(0,top);
+  if(!(bottom-top>=25 && right>left))return null;
+  return {x:left,y:top,width:right-left,height:bottom-top,number:best.number};
+}
+
+// The suffix of table.caption.N is a destination ID, not the printed number.
+// Limit the raster to the chosen column and stop at the next caption.
+function pbTableArea(lines, width, height, anchor, number) {
+  const mid=width/2, candidates=[];
+  for(const line of lines) {
+    const m=/^(?:tab(?:le)?\.?|表)\s*([a-z]?\d+(?:[.-]\d+)*|[ivxlcdm]+)(.*)$/i.exec(line.text);
+    if(!m || !/^(?:\s*[:：.．–—-]|\s*$|\s+[A-Z]|\s*[\u4e00-\u9fff])/.test(m[2]))continue;
+    const left=line.x>=mid ? mid : 0, right=line.right<=mid ? mid : width;
+    if(anchor.x>0 && (anchor.x<left || anchor.x>right))continue;
+    candidates.push({line,left,right,number:m[1]});
+  }
+  const matches=candidates.filter(c=>number ? c.number.toLowerCase()===number.toLowerCase() :
+    anchor.y==null || (c.line.y>=anchor.y-c.line.h && c.line.y<=anchor.y+c.line.h*5));
+  if(matches.length!==1)return null;
+  const {line,left,right,number:label}=matches[0];
+  let top=0,bottom=height;
+  for(const other of candidates) {
+    if(other.line===line || other.left>=right || other.right<=left)continue;
+    if(other.line.y<line.y)top=Math.max(top,other.line.y);
+    else bottom=Math.min(bottom,other.line.y-other.line.h);
+  }
+  if(bottom-top<20)return null;
+  const subhead=lines.find(l=>l.y>line.y && l.y<bottom && l.x>=left && l.right<=right && /^\(a\)\s/i.test(l.text));
+  return {x:left,y:top,width:right-left,height:bottom-top,number:label,caption:line,subhead};
+}
+
+// Use the printed rules instead of reconstructing cells from text. This also
+// preserves nested headings, math, shaded rows and side-by-side subtables.
+function pbTableBand(pixels, w, h, scale, area) {
+  const baseline=(area.caption.y-area.y)*scale, em=area.caption.h*scale;
+  const groups=[];
+  let group,lastInk=-Infinity;
+  for(let y=0,k=0;y<h;y++) {
+    if(y>=baseline-em && y<=baseline)group=null;
+    let run=0,longest=0,ink=false;
+    for(let x=0;x<w;x++,k+=4) {
+      const v=Math.min(pixels[k],pixels[k+1],pixels[k+2]);
+      if(v<230)ink=true;
+      if(v<200)longest=Math.max(longest,++run);
+      else run=0;
+    }
+    if(!ink)continue;
+    if(y-lastInk>12*scale)group=null;
+    lastInk=y;
+    if(longest<w*.21 || (y>=baseline-em && y<=baseline))continue;
+    if(!group) {
+      group={first:y,last:y};
+      groups.push(group);
+    }
+    group.last=y;
+  }
+  const tables=groups.filter(g=>g.last-g.first>=18*scale);
+  // Captions are normally above the table. Some appendices put them below.
+  const band=tables.find(g=>g.first>baseline && g.first-baseline<=16*em) ||
+    tables.find(g=>g.last<baseline && baseline-g.last<=4*em);
+  if(!band)return null;
+  // Include subtable (a) just above the first rule, as for (b), (c), ... inside.
+  const label=area.subhead;
+  if(label) {
+    const gap=band.first/scale+area.y-label.y;
+    if(gap>0 && gap<label.h)band.first=Math.max(0,Math.floor((label.y-label.h-area.y)*scale));
+  }
+  return band;
+}
+
+async function pbFigureTarget(pdf, source, dest, rect) {
+  const named=typeof dest==='string';
+  if(!named && !Array.isArray(dest))return null;
+  let number,table=named && /^tab(?:le)?(?:[._:-]|\d|$)/i.test(dest);
+  if(!table && (!named || !/^fig(?:ure)?(?:[._:-]|\d|$)/i.test(dest))) {
+    if(named && /^(?:cite|bib|section|equation|page|footnote)[.:_-]/i.test(dest))return null;
+    // Opaque destinations need a figure or table reference on the source line.
+    const v=source.getViewport({scale:1,rotation:0});
+    const [x,y]=v.convertToViewportPoint((rect[0]+rect[2])/2,(rect[1]+rect[3])/2);
+    const row=pbFigureLines(await source.getTextContent(),v).find(l=>
+      x>=l.x-3 && x<=l.right+3 && y>=l.y-l.h && y<=l.y+2);
+    if(!row)return null;
+    const unit=(row.right-row.x)/row.text.length;
+    const refs=[...row.text.matchAll(/(?:\bfig(?:ure)?\.?|\btab(?:le)?\.?|图|表)\s*([a-z]?\d+(?:[.-]\d+)*|[ivxlcdm]+\b)/gi)];
+    // A line may also have a bibliography or equation link far from the figure.
+    const near=refs.filter(m=>x>=row.x+m.index*unit-row.h &&
+      x<=row.x+(m.index+m[0].length)*unit+row.h);
+    if(near.length!==1)return null;
+    number=near[0][1];
+    table=/^(?:tab|表)/i.test(near[0][0]);
+  }
+  const coords=named ? await pdf.getDestination(dest) : dest;
+  if(!Array.isArray(coords))return null;
+  const [ref,kind]=coords;
+  const index=typeof ref==='number'?ref:await pdf.getPageIndex(ref);
+  if(!Number.isInteger(index)||index<0||index>=pdf.numPages)return null;
+  const x=kind?.name==='XYZ'||kind?.name==='FitR'?coords[2]:null;
+  const y=kind?.name==='XYZ'?coords[3]:kind?.name==='FitR'?coords[5]:/^FitB?H$/.test(kind?.name)?coords[2]:null;
+  return {page:index+1,x,y,number,table};
+}
+
+async function pbFigureCanvas(doc, pdf, target, live, rendering) {
+  const page=await pdf.getPage(target.page);
+  if(!live())return;
+  const viewport=page.getViewport({scale:1,rotation:0});
+  const [x,y]=viewport.convertToViewportPoint(target.x??0,target.y??0);
+  const content=await page.getTextContent();
+  if(!live())return;
+  const lines=pbFigureLines(content,viewport);
+  const locate=target.table?pbTableArea:pbFigureArea;
+  const area=locate(lines,viewport.width,viewport.height,
+    {x:Number.isFinite(target.x)?x:null,y:Number.isFinite(target.y)?y:null},target.number);
+  if(!area)return;
+  // Exclude vertical arXiv stamps in the outside margin on the first page.
+  if(area.x===0 && target.page===1) {
+    const stamp=content.items.find(i=>/^arxiv:/i.test(i.str?.trim()) && Math.abs(i.transform[1])>Math.abs(i.transform[0]));
+    if(stamp) {
+      const [edge]=viewport.convertToViewportPoint(stamp.transform[4],stamp.transform[5]);
+      if(edge>0 && edge<viewport.width*.08) {
+        area.x=edge+Math.abs(stamp.height)*.27;
+        area.width-=area.x;
+      }
+    }
+  }
+  // Render just the crop. Vector artwork and composite figures stay intact.
+  const scale=target.table ? Math.min(4.5,1700/area.width,Math.sqrt(5000000/(area.width*area.height)))
+    : Math.min(5,1500/Math.max(area.width,area.height));
+  const crop=page.getViewport({scale,rotation:0,offsetX:-area.x*scale,offsetY:-area.y*scale});
+  const sheet=doc.createElement('canvas');
+  const w=sheet.width=Math.ceil(area.width*scale),h=sheet.height=Math.ceil(area.height*scale);
+  const ctx=sheet.getContext('2d',{willReadFrequently:true});
+  const task=page.render({canvasContext:ctx,viewport:crop,annotationMode:0,background:'#fff'});
+  rendering(task);
+  try { await task.promise; }
+  finally { if(live())rendering(null); }
+  if(!live())return;
+  // Trim only blank paper, leaving a constant visual inset for every aspect ratio.
+  const pixels=ctx.getImageData(0,0,w,h).data;
+  const band=target.table?pbTableBand(pixels,w,h,scale,area):{first:0,last:h-1};
+  if(!band)return;
+  let l=w,t=h,r=-1,b=-1;
+  for(let row=band.first,k=row*w*4;row<=band.last;row++)for(let col=0;col<w;col++,k+=4) {
+    if(pixels[k]>=241 && pixels[k+1]>=241 && pixels[k+2]>=241)continue;
+    if(col<l)l=col;
+    if(col>r)r=col;
+    if(row<t)t=row;
+    b=row;
+  }
+  if(r-l<25*scale || b-t<18*scale)return;
+  const canvas=doc.createElement('canvas');
+  canvas.width=r-l+1;canvas.height=b-t+1;
+  canvas.getContext('2d').drawImage(sheet,-l,-t);
+  canvas.className='pb-figure-peek';
+  canvas.setAttribute('role','img');
+  canvas.setAttribute('aria-label',(target.table?'表 ':'图 ')+area.number+'，第 '+target.page+' 页');
+  return canvas;
+}
+
+
 function installCitationPreview(plugin, doc, getReader, dismissNote) {
   const win=doc.defaultView;
   const cache=new WeakMap();
+  const imageCache=new WeakMap();
+  let renderTask;
   let current=null,panel=null,showTimer,hideTimer,version=0;
   const on=(node,name,fn)=>plugin.registerDomEvent(node,name,fn,true);
   function close(){
     ++version;
+    renderTask?.cancel();
+    renderTask=null;
     clearTimeout(showTimer);clearTimeout(hideTimer);
     hideTimer=null;
     const old=panel;
@@ -163,11 +394,30 @@ function installCitationPreview(plugin, doc, getReader, dismissNote) {
     const [x,y]=convert(l.left,l.top),[a,b]=convert(l.right,l.bottom);
     return [Math.min(x,a),Math.min(y,b),Math.max(x,a),Math.max(y,b)];
   }
-  function show(link,host,info) {
+  function present(link,card) {
     const box=link.getBoundingClientRect();
     const w=doc.documentElement.clientWidth,h=doc.documentElement.clientHeight;
     if(!box.width||!box.height||box.bottom<0||box.top>h||box.right<0||box.left>w)return close();
     dismissNote();
+    const above=box.top-18,below=h-box.bottom-18;
+    if(card.classList.contains('pb-figure-peek')) {
+      const available=Math.max(above,below)-20;
+      if(available<50 || w<80)return;
+      const scale=Math.min(1,Math.min(680,w-40)/card.width,Math.min(510,h*.54,available)/card.height);
+      card.style.width=Math.floor(card.width*scale)+'px';
+    }
+    panel=card;
+    link.classList.add('pb-cite-current');
+    if(card.showPopover)card.setAttribute('popover','manual');
+    doc.body.appendChild(card);
+    if(card.showPopover)card.showPopover();
+    const up=above>=card.offsetHeight || above>below;
+    card.style.maxHeight=Math.max(60,Math.min(h-20,up?above:below))+'px';
+    const left=(box.left+box.right-card.offsetWidth)/2;
+    card.style.left=Math.max(10,Math.min(left,w-card.offsetWidth-10))+'px';
+    card.style.top=Math.max(8,up?box.top-card.offsetHeight-9:box.bottom+9)+'px';
+  }
+  function show(link,host,info) {
     const jump=()=>{close();host.goTo(info.page,info.top,info.x)};
     const actions={jump};
     if(info.id) {
@@ -188,17 +438,29 @@ function installCitationPreview(plugin, doc, getReader, dismissNote) {
       }
     }
     const card=pbCiteCard(doc,info,actions);
-    panel=card;
-    link.classList.add('pb-cite-current');
-    if(card.showPopover)card.setAttribute('popover','manual');
-    doc.body.appendChild(card);
-    if(card.showPopover)card.showPopover();
-    const above=box.top-18,below=h-box.bottom-18;
-    const up=above>=card.offsetHeight || above>below;
-    card.style.maxHeight=Math.max(60,Math.min(h-20,up?above:below))+'px';
-    const left=(box.left+box.right-card.offsetWidth)/2;
-    card.style.left=Math.max(10,Math.min(left,w-card.offsetWidth-10))+'px';
-    card.style.top=Math.max(8,up?box.top-card.offsetHeight-9:box.bottom+9)+'px';
+    present(link,card);
+  }
+  async function figure(link,pdf,n,rect,live) {
+    if(!pdf.getPage)return false;
+    const source=await pdf.getPage(n);
+    if(!source.getAnnotations || !live())return false;
+    const dest=pbFigureLink(await source.getAnnotations(),link.dataset.annotationId,rect);
+    if(!dest || !live())return false;
+    if(!imageCache.has(pdf))imageCache.set(pdf,new Map());
+    const figures=imageCache.get(pdf);
+    // Identical page-only destinations can refer to different figures.
+    const key=/^(?:fig(?:ure)?|tab(?:le)?)[.:_-]/i.test(dest)?dest:JSON.stringify([dest,n,rect]);
+    let canvas=figures.get(key);
+    if(!canvas) {
+      const target=await pbFigureTarget(pdf,source,dest,rect);
+      if(!target || !live())return false;
+      canvas=await pbFigureCanvas(doc,pdf,target,live,task=>{renderTask=task});
+      if(!canvas || !live())return true;
+      if(figures.size>=3)figures.delete(figures.keys().next().value);
+      figures.set(key,canvas);
+    }
+    present(link,canvas);
+    return true;
   }
   async function read(link,id) {
     const reader=getReader();
@@ -206,13 +468,21 @@ function installCitationPreview(plugin, doc, getReader, dismissNote) {
     const n=Number(page?.dataset.pageNumber);
     const binding=Array.from(reader?.bindings?.values()||[]).find(b=>b.host.view?.contentEl?.contains(link));
     const host=binding?.host;
-    if(!n||!host?.textRead||!host.citations||!reader.citeLogic)return;
-    const pdf=host.document, index=host.citations(reader.citeLogic);
-    if(!index)return;
+    if(!n||!host?.document)return;
+    const pdf=host.document;
     const live=()=>version===id && current===link && link.isConnected && !host.disposed
       && pdf===host.document && getReader()===reader;
     const rect=await coordinates(host,page,link,n);
     if(!rect||!live())return;
+    try {
+      if(await figure(link,pdf,n,rect,live))return;
+    } catch(error) {
+      if(!live())return;
+      console.warn('Paper Bridge figure preview',error);
+    }
+    if(!live()||!host.textRead||!host.citations||!reader.citeLogic)return;
+    const index=host.citations(reader.citeLogic);
+    if(!index)return;
     const view=await index.page(n);
     if(!live())return;
     const entry=pbCiteEntry(view,rect);
@@ -256,7 +526,8 @@ function installCitationPreview(plugin, doc, getReader, dismissNote) {
       close();
     }
     else if(e.key==='Tab'&&!e.shiftKey&&panel&&current.contains(e.target)){
-      e.preventDefault();panel.querySelector('button')?.focus();
+      const button=panel.querySelector('button');
+      if(button){e.preventDefault();button.focus()}
     }
   });
   on(doc,'pointerdown',e=>{if(current&&!panel?.contains(e.target))close()});
